@@ -3,7 +3,7 @@
 面向 **中兴 ZTE ZXHN G7615AV5（ZX279133）** 的 [ZWRT（ImmortalWrt）](https://github.com/fxfall/ZWRT) 自动云编译与刷机仓库。  
 专为 **二级路由科学上网（PC 有线直连 + 手机连 Wi-Fi 6，导入 Clash 订阅即用）** 场景定制，基于官方主线 `fxfall/ZWRT (next)`，内置离线 Prism 硬件加速核心与双平台一键备份刷机工具包。
 
-> 仓库内**不包含**任何个人订阅链接、节点密钥或真实密码，可直接设为 Public 公开仓库。
+> 本仓库为 Public 公开仓库，仓库内**不包含**任何个人订阅链接、节点密钥或真实密码。
 
 ---
 
@@ -55,20 +55,17 @@
 
 ## 三、如何云编译固件（GitHub Actions）
 
-### 1. 建议先将仓库设为 Public（推荐）
-- **Public 公开仓库**可享受 GitHub Actions **无限免费编译时长**，且路由器内置的 **`fwupdate` 插件**能直接在线检测并一键升级本仓库发布的 Release。
-- 设置入口：GitHub 仓库页 → `Settings` → 页面底部 `Danger Zone` → `Change repository visibility` → 选 `Public`。
-
-### 2. 手动一键触发编译
 1. 打开 GitHub 仓库的 **`Actions`** 标签页。
 2. 左侧选中 **`Build ZWRT Firmware (G7615AV5)`** → 点击右侧 **`Run workflow`**。
 3. 保持默认参数即可（默认开启 `ccache` 缓存加速；首次编译约 60~90 分钟，后续约 20~35 分钟）。
-4. 编译完成后，会自动在 **`Releases`** 页面发布包含以下文件的压缩/镜像包：
+4. 编译完成后，会自动在 **`Releases`** 页面发布包含以下文件的镜像与工具包：
    - `zwrt-zte-zx279133-zte_g7615av5-initramfs.itb`（首次 TTL 内存引导包）
    - `zwrt-zte-zx279133-zte_g7615av5-squashfs-sysupgrade.bin`（正式持久化固件 / 首次一键刷机与网页手动升级包）
    - `zwrt-zte-zx279133-zte_g7615av5-squashfs-sysupgrade-r<修订号>-<短哈希>.bin`（供 `fwupdate` 插件在线自动比对与一键升级识别的同内容镜像）
    - `flash_g7615av5.bat` / `flash_g7615av5.sh` / `flash-kit-README.md`
    - `SHA256SUMS.txt` 与 `.manifest` 软件包清单
+
+> 注：本仓库已公开，直接使用 GitHub Actions 免费额度并支持 `fwupdate` 匿名在线更新；如果你 Fork 到自己的账号下使用，建议同样保持 Public 可见性。
 
 ---
 
@@ -76,7 +73,7 @@
 
 - **首次从原厂系统刷入（需 3.3V USB-TTL）**：请严格按照 [`flash-kit/README.md`](flash-kit/README.md) 的五阶段步骤操作，切勿套用其他型号偏移（G7615AV5 必须为 `0x01700000`）。
 - **日常升级新版本**：
-  - 仓库公开后，直接在 LuCI 的 `系统 → 固件升级 (fwupdate)` 检测并一键升级；
+  - 直接在 LuCI 的 `系统 → 固件升级 (fwupdate)` 检测并一键升级；
   - 或在 Releases 下载新版 `*-squashfs-sysupgrade.bin`，进入 `系统 → 备份与升级` 刷写即可。
 
 ---
