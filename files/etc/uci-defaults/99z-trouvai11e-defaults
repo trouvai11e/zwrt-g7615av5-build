@@ -3,11 +3,28 @@
 # Skipped in initramfs RAM-boot mode so TTL flashing stays on default 192.168.1.1.
 grep -qs ' / overlay ' /proc/mounts || exit 0
 
+# Always enforce MT7916 Wi-Fi WOE offload disable across ROM upgrades (avoids ZWRT #255/#297 packet loss/freeze)
+for mf in /etc/modules.d/*mt7915e*; do
+	[ -f "$mf" ] && printf 'mt7915e zte_woe_en=0\n' > "$mf"
+done
+
+# Point fwupdate to trouvai11e/zwrt-g7615av5-build when unset or still on upstream default
+if [ -f /etc/config/fwupdate ]; then
+	cur_repo="$(uci -q get fwupdate.main.repo)"
+	if [ -z "$cur_repo" ] || [ "$cur_repo" = "cnjn/immortalwrt" ]; then
+		uci set fwupdate.main.repo='trouvai11e/zwrt-g7615av5-build'
+		uci commit fwupdate
+	fi
+fi
+
+# Apply one-time defaults only on fresh install / factory reset so sysupgrade keeping config
+# never disables an active Prism setup or overwrites user-customized WAN/LAN/theme choices.
+[ "$(uci -q get system.@system[0].trouvai11e_defaults)" = "1" ] && exit 0
+
 # 1. System identity & timezone
 uci set system.@system[0].hostname='Trouvai11e'
 uci set system.@system[0].zonename='Asia/Shanghai'
 uci set system.@system[0].timezone='CST-8'
-uci commit system
 
 # 2. Network: LAN = 192.168.10.1/24, 2.5G port (lan1) = DHCP WAN, disable fake IPv6/ULA
 i=0
@@ -59,13 +76,7 @@ if [ -d /www/luci-static/argon ] && [ -f /etc/config/luci ]; then
 	uci commit luci
 fi
 
-# 5. Point fwupdate to trouvai11e/zwrt-g7615av5-build (works once repo is Public)
-if [ -f /etc/config/fwupdate ]; then
-	uci set fwupdate.main.repo='trouvai11e/zwrt-g7615av5-build'
-	uci commit fwupdate
-fi
-
-# 6. Prism defaults (disabled until user imports Clash subscription; pre-bundled core, UI & geodata)
+# 5. Prism defaults (disabled until user imports Clash subscription; pre-bundled core, UI & geodata)
 if [ -f /etc/config/prism ]; then
 	uci set prism.config.enabled='0'
 	uci set prism.config.ipv6='0'
@@ -75,9 +86,7 @@ if [ -f /etc/config/prism ]; then
 	uci commit prism
 fi
 
-# 7. Ensure MT7916 Wi-Fi WOE offload stays disabled (avoids ZWRT #255/#297 packet loss/freeze)
-for mf in /etc/modules.d/*mt7915e*; do
-	[ -f "$mf" ] && printf 'mt7915e zte_woe_en=0\n' > "$mf"
-done
+uci set system.@system[0].trouvai11e_defaults='1'
+uci commit system
 
 exit 0

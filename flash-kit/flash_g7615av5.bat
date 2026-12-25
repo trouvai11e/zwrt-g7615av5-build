@@ -8,6 +8,10 @@ if exist "zwrt-zte-zx279133-zte_g7615av5-squashfs-sysupgrade.bin" (
     set "FW_FILE=zwrt-zte-zx279133-zte_g7615av5-squashfs-sysupgrade.bin"
 ) else if exist "immortalwrt-zte-zx279133-zte_g7615av5-squashfs-sysupgrade.bin" (
     set "FW_FILE=immortalwrt-zte-zx279133-zte_g7615av5-squashfs-sysupgrade.bin"
+) else (
+    for %%B in (*zte_g7615av5-squashfs-sysupgrade-r*.bin) do (
+        if "!FW_FILE!"=="" set "FW_FILE=%%~nxB"
+    )
 )
 set "UBOOT_CMD=setenv bootcmd 'mtd read spi-nand0 0x88000000 0x1700000 0x1000000; bootm 0x88000000#config-1'"
 
@@ -41,7 +45,8 @@ if errorlevel 1 (
     exit /b 1
 )
 
-for /f "usebackq delims=" %%M in (`ssh root@192.168.1.1 "cat /sys/class/net/br-lan/address 2>/dev/null | tr -d ':'"`) do set "DEV_MAC=%%M"
+set "DEV_MAC="
+for /f "usebackq delims=" %%M in (`ssh -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new root@192.168.1.1 "cat /sys/class/net/br-lan/address 2>/dev/null | tr -d ':\r\n'"`) do set "DEV_MAC=%%M"
 if "%DEV_MAC%"=="" (
     for /f "usebackq delims=" %%T in (`powershell -NoProfile -Command "Get-Date -Format 'yyyyMMdd_HHmmss'"`) do set "DEV_MAC=%%T"
 )
@@ -77,6 +82,7 @@ for %%i in (0 1 2 3 4 5) do (
         )
     )
 )
+ssh -o StrictHostKeyChecking=accept-new root@192.168.1.1 "rm -rf /tmp/backup" >nul 2>&1
 echo [成功] 6 个原厂只读与校准分区 (mtd0~mtd5) 已完整备份！
 
 echo [4/5] 上传正式版固件到路由器 /tmp/ ...
@@ -88,9 +94,9 @@ if errorlevel 1 (
 )
 
 echo [5/5] 格式化 mtd7(ubi) 并刷入正式固件（完成后路由器将自动重启）...
-ssh -o StrictHostKeyChecking=accept-new root@192.168.1.1 "ubidetach -m 7 2>/dev/null || true; ubiformat /dev/mtd7 -y && sysupgrade -n /tmp/%FW_FILE%"
+ssh -o StrictHostKeyChecking=accept-new root@192.168.1.1 "ubidetach -m 7 2>/dev/null || true; ubiformat /dev/mtd7 -y && sysupgrade -n '/tmp/%FW_FILE%'"
 
-echo %UBOOT_CMD%| clip
+<nul set /p "=%UBOOT_CMD%" | clip
 echo.
 echo ============================================================
 echo   固件刷写已触发！请立刻切回 MobaXterm 串口 (COM) 窗口！
