@@ -256,7 +256,7 @@ jobs:
             - **默认参数**（仅首次持久化刷机生效，保留配置升级不覆盖用户修改，且不影响 `initramfs` 内存刷机 `192.168.1.1`）：
               - 管理后台：`http://192.168.10.1`（`root` / 初始无密码，主机名 `Trouvai11e`，默认 `Argon` 主题）
               - 网口分工：`2.5G 口 (lan1)` = DHCP WAN（接上级主路由/光猫），`LAN2~LAN4` = LAN（PC 有线直连）
-              - Wi-Fi 6：`ZWRT-2.4G` / `ZWRT-5G`，占位密码 `12345678`（`WPA2-PSK` / `CN` / `zte_woe_en=0`，**首次登录请立即改密**）
+              - Wi-Fi 6：`ZWRT-2.4G` / `ZWRT-5G`，占位密码 `12345678`（`WPA2-PSK` / `CN` / `zte_woe_en=0` / `he_bss_color_enabled=0`，**首次登录请立即改密**）
               - IPv6：已关闭假 ULA IPv6，避免国内 App 卡顿黑洞
             - 仓库内**不包含**任何个人订阅、密钥或私密信息。
           files: release/*

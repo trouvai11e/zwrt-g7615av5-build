@@ -26,7 +26,7 @@
 | `files/etc/modules.d/mt7915e` | `kmodloader` 模块加载参数，固化 `mt7915e zte_woe_en=0` |
 | `files/etc/modprobe.d/99-zwrt-mt7915e.conf` | `modprobe` 侧同步固化 `options mt7915e zte_woe_en=0` |
 | `files/etc/uci-defaults/99z-trouvai11e-defaults` | 首次持久化开机初始化脚本（在 `30_luci-theme-argon`、`99-zx279133-theme` 等内置脚本之后执行，通过 `system.@system[0].trouvai11e_defaults=1` 保证保留配置升级时不覆盖用户自定义配置）：主机名 `Trouvai11e`、时区 `Asia/Shanghai`、LAN `192.168.10.1/24`、`lan1` DHCP WAN、关闭假 IPv6/ULA、默认 `Argon` 主题、`fwupdate` 指向本仓库、Prism 默认参数、`mt7915e` 模块参数持续兜底 |
-| `files/etc/hotplug.d/ieee80211/95-trouvai11e-wifi-init` | 无线硬件探测后执行的**一次性**初始化脚本（在 `09-zte-mt76-mac` 和 `10-wifi-detect` 之后运行）：配置 `CN`、`WPA2-PSK`、5G `HE80`/ch36、2.4G `HE20`/ch6、`ZWRT-2.4G`/`ZWRT-5G` + `12345678` |
+| `files/etc/hotplug.d/ieee80211/95-trouvai11e-wifi-init` | 无线硬件探测后执行的**一次性**初始化脚本（在 `09-zte-mt76-mac` 和 `10-wifi-detect` 之后运行）：配置 `CN`、`WPA2-PSK`、5G `HE80`/ch36、2.4G `HE20`/ch6、`he_bss_color_enabled=0`、`ZWRT-2.4G`/`ZWRT-5G` + `12345678`（保留配置升级时仅在 `he_bss_color_enabled` 未设置时补写一次，不覆盖用户显式配置） |
 | `flash-kit/flash_g7615av5.bat` | Windows（CRLF）一键备份原厂 `mtd0~mtd5` + 防误刷校验 + `sysupgrade -n` + 复制 `bootcmd` 脚本 |
 | `flash-kit/flash_g7615av5.sh` | macOS / Linux（LF）同等功能一键脚本 |
 | `flash-kit/README.md` | G7615AV5 专属 TTL 刷机 SOP、防变砖红线与原厂 U-Boot 恢复参考 |
@@ -60,8 +60,9 @@
    - 严禁提交真实 Wi-Fi 密码、代理订阅 URL、节点密钥、GitHub PAT、设备 MAC/SN 或 `backup/*.bin` 分区备份。
    - 仅允许使用明显占位的初始 Wi-Fi 密码（`12345678`），并在文档和刷机脚本输出中明确提醒用户首次登录改密。
 
-5. **Wi-Fi WOE 稳定性约定**
+5. **Wi-Fi 稳定性约定（WOE 与 BSS Color）**
    - 除非确认上游 `fxfall/ZWRT` 已在 G7615AV5 二级路由场景彻底修复 `#255` / `#297`（MT7916 WOE 丢包/假死），否则必须保持 `mt7915e zte_woe_en=0`（三处同步：`modules.d/mt7915e`、`modprobe.d/99-zwrt-mt7915e.conf`、`99z-trouvai11e-defaults` 兜底）。
+   - 在 `fxfall/ZWRT` 合入 OpenWrt 主线 `hostapd` CCA 状态机修复补丁（`177`/`178`）前，保持 `wireless.<radio>.he_bss_color_enabled=0`，避免邻居 Wi-Fi 6 撞色触发 CCA 倒计时卡死导致 `hostapd: Cannot set beacons during CCA period` 每 6 秒刷屏。
    - 不要在 `uci-defaults` 中开启 `firewall.@defaults[0].flow_offloading_hw=1`（与 ZTE ZFP v4 冲突）。
 
 6. **Prism 离线核心来源与架构校验**

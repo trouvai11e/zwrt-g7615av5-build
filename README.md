@@ -19,7 +19,7 @@
 | **主机名 / 时区** | `Trouvai11e` / `Asia/Shanghai` | 默认中文界面，默认主题 **`Argon`**（保留原生 Design 可随时切换） |
 | **网口分工** | `2.5G 口 (lan1)` = WAN<br>`LAN2~LAN4` = LAN | `lan1` 通过 DHCP 接上级主路由或光猫；PC 插千兆口自动上网 |
 | **IPv6 策略** | 关闭假 ULA IPv6 | 移除 `wan6` 与 LAN RA/DHCPv6/NDP，避免国内 App 访问黑洞卡顿 |
-| **Wi-Fi 6** | `ZWRT-2.4G` / `ZWRT-5G`<br>初始密码 `12345678` | 默认开启、纯 `WPA2-PSK`、`CN`、5G `HE80` / 2.4G `HE20`、固化 `zte_woe_en=0` 避坑；**请第一时间改密**（保留配置升级不覆盖自定义修改） |
+| **Wi-Fi 6** | `ZWRT-2.4G` / `ZWRT-5G`<br>初始密码 `12345678` | 默认开启、纯 `WPA2-PSK`、`CN`、5G `HE80` / 2.4G `HE20`、固化 `zte_woe_en=0` 与 `he_bss_color_enabled=0` 避坑；**请第一时间改密**（保留配置升级不覆盖自定义修改） |
 | **科学上网** | `Prism`（默认关闭） | 编译期离线预打包 **`mihomo-zte`** 硬件加解密内核 + 精简 `MetaCubeXD` + `geoip-lite` / `geosite-lite`，直接填 Clash 订阅（FlClash / Clash Verge 通用）并勾选启用即可 |
 | **预装工具** | `ZTE SQM`、`fwupdate`、`ttyd`、`Argon` | 硬件流控、在线一键升级（指向本仓库）、网页终端、美观主题 |
 
@@ -89,8 +89,9 @@
 
 1. **切勿在 MetaCubeXD 面板点击「更新内核」**：预置的 `mihomo-zte` 是针对中兴 ZX279133 **BTTL SEC 硬件加解密**定制的 ARM64 内核，点面板升级会被覆盖为普通版导致失去硬件加速或报错。升级内核请直接重新运行本仓库 GitHub Actions。
 2. **为何禁用 Wi-Fi WOE (`zte_woe_en=0`)**：对应上游 ZWRT `#255` / `#297` 已知问题——G7615AV5 在二级路由场景开启 MT7916 WOE 易出现无线丢包假死；关闭 WOE 不影响有线 NPU 硬件转发与 BTTL SEC 加速。
-3. **防火墙不要开启 `flow_offloading_hw`**：ZWRT 已自带中兴专用 ZFP v4 NPU 硬件加速，再叠加通用软件/硬件流卸载反而会导致无线掉线或代理异常。
-4. **新版 Xray Reality 节点握手失败**：若服务端升级至 Xray `26.9.8+` 并强制校验后量子密钥交换，请在订阅节点 `reality-opts:` 下添加 `support-x25519mlkem768: true`。
+3. **为何禁用 Wi-Fi 6 BSS Color (`he_bss_color_enabled=0`)**：上游 `fxfall/ZWRT` 当前 `hostapd`（`2025-08-26`）尚未合入 OpenWrt 主线的 CCA 状态机修复补丁，邻居同频 Wi-Fi 6 撞色时易触发 CCA 倒计时卡死并导致系统日志每 6 秒刷屏 `Cannot set beacons during CCA period`；关闭后不影响 802.11ax / HE80 满速协商。
+4. **防火墙不要开启 `flow_offloading_hw`**：ZWRT 已自带中兴专用 ZFP v4 NPU 硬件加速，再叠加通用软件/硬件流卸载反而会导致无线掉线或代理异常。
+5. **新版 Xray Reality 节点握手失败**：若服务端升级至 Xray `26.9.8+` 并强制校验后量子密钥交换，请在订阅节点 `reality-opts:` 下添加 `support-x25519mlkem768: true`。
 
 ---
 
