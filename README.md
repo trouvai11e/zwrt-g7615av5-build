@@ -20,7 +20,7 @@
 | **网口分工** | `2.5G 口 (lan1)` = WAN<br>`LAN2~LAN4` = LAN | `lan1` 通过 DHCP 接上级主路由或光猫；PC 插千兆口自动上网 |
 | **IPv6 策略** | 关闭假 ULA IPv6 | 移除 `wan6` 与 LAN RA/DHCPv6/NDP，避免国内 App 访问黑洞卡顿 |
 | **Wi-Fi 6** | `ZWRT-2.4G` / `ZWRT-5G`<br>初始密码 `12345678` | 默认开启、纯 `WPA2-PSK`、`CN`、5G `HE80` / 2.4G `HE20`、固化 `zte_woe_en=0` 与 `he_bss_color_enabled=0` 避坑；**请第一时间改密**（保留配置升级不覆盖自定义修改） |
-| **科学上网** | `Prism`（默认关闭） | 编译期离线预打包 **`mihomo-zte`** 硬件加解密内核 + 精简 `MetaCubeXD` + `geoip-lite` / `geosite-lite`，直接填 Clash 订阅（FlClash / Clash Verge 通用）并勾选启用即可 |
+| **科学上网** | `Prism`（默认关闭） | 编译期离线预打包 **`mihomo-zte`** 硬件加解密内核 + 精简 `MetaCubeXD`（`http://192.168.10.1:9090/ui/`，默认无密钥自动同源直连） + `geoip-lite` / `geosite-lite`，直接填 Clash 订阅（FlClash / Clash Verge 通用）并勾选启用即可 |
 | **预装工具** | `ZTE SQM`、`fwupdate`、`ttyd`、`Argon` | 硬件流控、在线一键升级（指向本仓库）、网页终端、美观主题 |
 
 ---
