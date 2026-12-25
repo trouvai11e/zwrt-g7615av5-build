@@ -17,6 +17,12 @@ if [ -f /etc/config/fwupdate ]; then
 	fi
 fi
 
+# Migrate untouched MetaCubeXD config.js across sysupgrade (/etc/prism/ui/ is in keep.d)
+# so defaultBackendURL points to the router's own origin instead of falling back to 127.0.0.1:9090
+if [ -f /etc/prism/ui/config.js ] && grep -q "defaultBackendURL:[[:space:]]*''" /etc/prism/ui/config.js; then
+	sed -i "s/defaultBackendURL:[[:space:]]*''/defaultBackendURL: window.location.origin/" /etc/prism/ui/config.js
+fi
+
 # Apply one-time defaults only on fresh install / factory reset so sysupgrade keeping config
 # never disables an active Prism setup or overwrites user-customized WAN/LAN/theme choices.
 [ "$(uci -q get system.@system[0].trouvai11e_defaults)" = "1" ] && exit 0
