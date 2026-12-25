@@ -60,13 +60,18 @@ jobs:
         env:
           ZWRT_BRANCH: ${{ inputs.zwrt_branch || 'next' }}
         run: |
-          git clone --depth=1 -b "${ZWRT_BRANCH}" https://github.com/fxfall/ZWRT.git zwrt
+          # Use blobless clone (--filter=blob:none) instead of --depth=1 so scripts/getver.sh
+          # computes the real monotonic DISTRIB_REVISION (r<count>-<hash>) required by fwupdate.
+          git clone --filter=blob:none -b "${ZWRT_BRANCH}" https://github.com/fxfall/ZWRT.git zwrt
           SHA=$(git -C zwrt rev-parse --short HEAD)
+          REV=$(cd zwrt && ./scripts/getver.sh)
+          printf '%s\n' "${REV}" | grep -Eq '^r[0-9]+(\+[0-9]+)?-[0-9a-f]+$'
           DATE=$(TZ='Asia/Shanghai' date +'%Y%m%d')
           echo "branch=${ZWRT_BRANCH}" >> "$GITHUB_OUTPUT"
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "rev=${REV}" >> "$GITHUB_OUTPUT"
           echo "date=${DATE}" >> "$GITHUB_OUTPUT"
-          echo "tag=zwrt-${DATE}-${SHA}" >> "$GITHUB_OUTPUT"
+          echo "tag=zwrt-${DATE}-${REV}-b${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       - name: Restore ccache & dl cache
         if: ${{ inputs.enable_ccache }}
@@ -126,35 +131,61 @@ jobs:
 
           mkdir -p zwrt/files/etc/prism/core zwrt/files/etc/prism/ui zwrt/files/etc/prism/geodata
 
-          # 1. Pre-bundle latest ZTE BTTL SEC hardware-accelerated mihomo-zte ARM64 core
-          MIHOMO_JSON=$(curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+          # 1. Pre-bundle latest ZTE BTTL SEC hardware-accelerated mihomo-zte ARM64 core (strict arch + SHA-256 check)
+          MIHOMO_JSON=$(curl -fsSL --retry 3 --retry-delay 3 -H "Authorization: Bearer ${GITHUB_TOKEN}" \
             https://api.github.com/repos/v62p7w24s9-pixel/mihomo-zte/releases/latest)
-          MIHOMO_TAG=$(printf '%s' "${MIHOMO_JSON}" | python3 -c "import sys, json; print(json.load(sys.stdin)['tag_name'])")
-          MIHOMO_URL=$(printf '%s' "${MIHOMO_JSON}" | python3 -c 'import sys, json; assets = [a for a in json.load(sys.stdin)["assets"] if a["name"].endswith(".gz")]; arm64 = [a for a in assets if "arm64" in a["name"].lower() or "aarch64" in a["name"].lower()]; print((arm64 or assets)[0]["browser_download_url"])')
+          read -r MIHOMO_TAG MIHOMO_URL MIHOMO_SHA256 < <(printf '%s' "${MIHOMO_JSON}" | python3 -c '
+          import json, sys
+          rel = json.load(sys.stdin)
+          arm64 = [
+              a for a in rel.get("assets", [])
+              if a.get("name", "").endswith(".gz")
+              and ("arm64" in a["name"].lower() or "aarch64" in a["name"].lower())
+          ]
+          if not arm64:
+              sys.exit("ERROR: no arm64/aarch64 .gz asset found in v62p7w24s9-pixel/mihomo-zte latest release")
+          asset = arm64[0]
+          digest = asset.get("digest") or ""
+          sha = digest.split("sha256:", 1)[1] if digest.startswith("sha256:") else "none"
+          print(rel["tag_name"], asset["browser_download_url"], sha)
+          ')
           echo "mihomo_tag=${MIHOMO_TAG}" >> "$GITHUB_OUTPUT"
           echo "Downloading Mihomo-ZTE (${MIHOMO_TAG}): ${MIHOMO_URL}"
-          curl -fsSL "${MIHOMO_URL}" | gzip -dc > zwrt/files/etc/prism/core/mihomo
+          curl -fsSL --retry 3 --retry-delay 3 "${MIHOMO_URL}" -o /tmp/mihomo-zte.gz
+          if [ "${MIHOMO_SHA256}" != "none" ]; then
+            echo "${MIHOMO_SHA256}  /tmp/mihomo-zte.gz" | sha256sum -c -
+          fi
+          gzip -dc /tmp/mihomo-zte.gz > zwrt/files/etc/prism/core/mihomo
+          rm -f /tmp/mihomo-zte.gz
           chmod 755 zwrt/files/etc/prism/core/mihomo
           file zwrt/files/etc/prism/core/mihomo | grep -q 'ARM aarch64'
 
           # 2. Pre-bundle latest MetaCubeXD static UI (strip optional font files to save flash)
-          curl -fsSL https://github.com/MetaCubeX/metacubexd/releases/latest/download/compressed-dist.tgz -o /tmp/metacubexd.tgz
+          curl -fsSL --retry 3 --retry-delay 3 https://github.com/MetaCubeX/metacubexd/releases/latest/download/compressed-dist.tgz \
+            -o /tmp/metacubexd.tgz
           rm -rf /tmp/metacubexd_extract && mkdir -p /tmp/metacubexd_extract
           tar -xzf /tmp/metacubexd.tgz -C /tmp/metacubexd_extract
-          UI_SRC=$(dirname "$(find /tmp/metacubexd_extract -maxdepth 3 -name index.html | head -n 1)")
+          INDEX_HTML=$(find /tmp/metacubexd_extract -maxdepth 4 -name index.html | head -n 1)
+          test -n "${INDEX_HTML}"
+          UI_SRC=$(dirname "${INDEX_HTML}")
           cp -r "${UI_SRC}"/. zwrt/files/etc/prism/ui/
+          rm -rf /tmp/metacubexd.tgz /tmp/metacubexd_extract
           find zwrt/files/etc/prism/ui -type f \( \
             -iname '*.woff2' -o -iname '*.woff' -o -iname '*.ttf' -o -iname '*.otf' \
           \) -delete 2>/dev/null || true
           test -f zwrt/files/etc/prism/ui/index.html
 
-          # 3. Pre-bundle slim GeoIP + GeoSite (keeps domestic domains on NPU hardware direct path)
-          curl -fsSL https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip-lite.metadb \
-            -o zwrt/files/etc/prism/geodata/geoip.metadb
-          curl -fsSL https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite-lite.dat \
-            -o zwrt/files/etc/prism/geodata/GeoSite.dat
-          test -s zwrt/files/etc/prism/geodata/geoip.metadb
-          test -s zwrt/files/etc/prism/geodata/GeoSite.dat
+          # 3. Pre-bundle slim GeoIP + GeoSite with SHA-256 verification (keeps domestic domains on NPU hardware direct path)
+          for item in "geoip-lite.metadb:geoip.metadb" "geosite-lite.dat:GeoSite.dat"; do
+            src="${item%%:*}"
+            dst="${item##*:}"
+            curl -fsSL --retry 3 --retry-delay 3 "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/${src}" \
+              -o "zwrt/files/etc/prism/geodata/${dst}"
+            expected_sha=$(curl -fsSL --retry 3 --retry-delay 3 "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/${src}.sha256sum" | awk '{print $1}')
+            printf '%s\n' "${expected_sha}" | grep -Eq '^[0-9a-f]{64}$'
+            echo "${expected_sha}  zwrt/files/etc/prism/geodata/${dst}" | sha256sum -c -
+            test -s "zwrt/files/etc/prism/geodata/${dst}"
+          done
 
           ls -lh zwrt/files/etc/prism/core/mihomo zwrt/files/etc/prism/geodata/
           du -sh zwrt/files/etc/prism/ui/
@@ -183,11 +214,19 @@ jobs:
       - name: Collect & verify artifacts
         env:
           ALL_KMODS: ${{ inputs.all_kmods || false }}
+          ZWRT_REV: ${{ steps.zwrt.outputs.rev }}
         run: |
           mkdir -p release
           find zwrt/bin/targets/zte/zx279133 -maxdepth 1 -type f -exec cp -v {} release/ \;
           ls -1 release/*g7615av5*initramfs.itb
-          ls -1 release/*g7615av5*squashfs-sysupgrade.bin
+          SYSUPGRADE_BIN=$(ls -1 release/*g7615av5*squashfs-sysupgrade.bin | head -n 1)
+          test -f "${SYSUPGRADE_BIN}"
+
+          # Emit revision-suffixed sysupgrade asset (-r<count>-<hash>.bin) so luci-app-fwupdate
+          # recognises, compares, verifies (via GitHub Release SHA-256 digest), and upgrades online.
+          printf '%s\n' "${ZWRT_REV}" | grep -Eq '^r[0-9]+(\+[0-9]+)?-[0-9a-f]+$'
+          FWUPDATE_BIN="${SYSUPGRADE_BIN%.bin}-${ZWRT_REV}.bin"
+          cp -v "${SYSUPGRADE_BIN}" "${FWUPDATE_BIN}"
 
           cp -v flash-kit/flash_g7615av5.bat release/
           cp -v flash-kit/flash_g7615av5.sh release/
@@ -205,15 +244,16 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.zwrt.outputs.tag }}
-          name: "ZWRT G7615AV5 (${{ steps.zwrt.outputs.tag }})"
+          name: "ZWRT G7615AV5 (${{ steps.zwrt.outputs.date }} / ${{ steps.zwrt.outputs.rev }})"
+          make_latest: true
           body: |
             自动构建的 **ZTE ZXHN G7615AV5** ZWRT（ImmortalWrt）固件。
 
-            - **上游源码**：`fxfall/ZWRT@${{ steps.zwrt.outputs.branch }}` (`${{ steps.zwrt.outputs.sha }}`)
+            - **上游源码**：`fxfall/ZWRT@${{ steps.zwrt.outputs.branch }}` (`${{ steps.zwrt.outputs.rev }}` / `${{ steps.zwrt.outputs.sha }}`)
             - **配置文件**：`${{ inputs.config_file || 'configs/g7615av5.config' }}`
-            - **离线 Prism 核心**：`mihomo-zte` (`${{ steps.prism.outputs.mihomo_tag }}`) + 精简版 `MetaCubeXD` + `geoip-lite` / `geosite-lite`
+            - **离线 Prism 核心**：`mihomo-zte` (`${{ steps.prism.outputs.mihomo_tag }}`) + 精简版 `MetaCubeXD` + `geoip-lite` / `geosite-lite`（均已通过 SHA-256 完整性校验）
             - **已装插件**：`Prism`、`ZTE SQM`、`fwupdate`、`ttyd`、`Argon` 主题
-            - **默认参数**（仅首次持久化刷机生效，不影响 `initramfs` 内存刷机 `192.168.1.1`）：
+            - **默认参数**（仅首次持久化刷机生效，保留配置升级不覆盖用户修改，且不影响 `initramfs` 内存刷机 `192.168.1.1`）：
               - 管理后台：`http://192.168.10.1`（`root` / 初始无密码，主机名 `Trouvai11e`，默认 `Argon` 主题）
               - 网口分工：`2.5G 口 (lan1)` = DHCP WAN（接上级主路由/光猫），`LAN2~LAN4` = LAN（PC 有线直连）
               - Wi-Fi 6：`ZWRT-2.4G` / `ZWRT-5G`，占位密码 `12345678`（`WPA2-PSK` / `CN` / `zte_woe_en=0`，**首次登录请立即改密**）

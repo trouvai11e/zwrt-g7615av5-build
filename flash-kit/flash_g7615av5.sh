@@ -13,6 +13,14 @@ for candidate in \
         break
     fi
 done
+if [[ -z "$FW_FILE" ]]; then
+    shopt -s nullglob
+    rev_candidates=( *zte_g7615av5-squashfs-sysupgrade-r*.bin )
+    shopt -u nullglob
+    if [[ "${#rev_candidates[@]}" -gt 0 ]]; then
+        FW_FILE="${rev_candidates[0]}"
+    fi
+fi
 
 UBOOT_CMD="setenv bootcmd 'mtd read spi-nand0 0x88000000 0x1700000 0x1000000; bootm 0x88000000#config-1'"
 
@@ -30,6 +38,7 @@ fi
 
 echo "[信息] 检测到正式固件: $FW_FILE"
 
+mkdir -p "${HOME}/.ssh"
 SSH_OPTS=(-o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="${HOME}/.ssh/known_hosts")
 SCP_OPTS=()
 if ! scp -O 2>&1 | grep -Eqi 'unknown option|illegal option'; then
@@ -79,6 +88,7 @@ for i in 0 1 2 3 4 5; do
         exit 1
     fi
 done
+ssh "${SSH_OPTS[@]}" root@192.168.1.1 "rm -rf /tmp/backup" >/dev/null 2>&1 || true
 echo "[成功] 6 个原厂只读与校准分区 (mtd0~mtd5) 已完整备份！"
 
 echo "[4/5] 上传正式版固件到路由器 /tmp/ ..."
@@ -88,6 +98,7 @@ if ! scp "${SCP_OPTS[@]}" "${SSH_OPTS[@]}" "$FW_FILE" "root@192.168.1.1:/tmp/"; 
 fi
 
 echo "[5/5] 格式化 mtd7(ubi) 并刷入正式固件（完成后路由器将自动重启）..."
+# shellcheck disable=SC2029
 ssh "${SSH_OPTS[@]}" root@192.168.1.1 "ubidetach -m 7 2>/dev/null || true; ubiformat /dev/mtd7 -y && sysupgrade -n '/tmp/${FW_FILE}'" || true
 
 COPIED=0

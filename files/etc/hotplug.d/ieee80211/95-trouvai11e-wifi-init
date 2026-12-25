@@ -2,6 +2,8 @@
 # Initialize stable Wi-Fi 6 defaults once on first persistent flash boot.
 # Runs after 09-zte-mt76-mac and 10-wifi-detect; skipped in initramfs recovery mode.
 # Never overwrites user-customized SSID/password or sysupgrade-preserved settings.
+# OpenWrt /bin/sh is BusyBox ash (supports `local`); callbacks are invoked via `config_foreach`.
+# shellcheck disable=SC1091,SC2317,SC3043
 
 [ "$ACTION" = "add" ] || exit 0
 grep -qs ' / overlay ' /proc/mounts || exit 0
@@ -41,7 +43,7 @@ init_wifi_device() {
 }
 
 init_wifi_iface() {
-	local sec="$1" applied mode dev band ssid
+	local sec="$1" applied mode dev band ssid enc key
 	config_get applied "$sec" custom_wifi_init_applied
 	[ "$applied" = "1" ] && return 0
 
@@ -52,24 +54,28 @@ init_wifi_iface() {
 	[ -n "$dev" ] || return 0
 
 	config_get ssid "$sec" ssid
-	case "$ssid" in
-		""|OpenWrt|ZWRT|ZWRT-2G|ZWRT-5G|ZWRT-6G)
-			band="$(uci -q get "wireless.$dev.band")"
-			if [ "$band" = "5g" ]; then
-				uci -q set "wireless.$sec.ssid=ZWRT-5G"
-			elif [ "$band" = "2g" ]; then
-				uci -q set "wireless.$sec.ssid=ZWRT-2.4G"
-			else
-				uci -q set "wireless.$sec.ssid=ZWRT-$dev"
-			fi
-			uci -q set "wireless.$sec.encryption=psk2"
-			uci -q set "wireless.$sec.key=12345678"
-			uci -q set "wireless.$sec.disabled=0"
-			;;
-		*)
-			# User already customized SSID; leave untouched.
-			;;
-	esac
+	config_get enc "$sec" encryption
+	config_get key "$sec" key
+	if [ -z "$key" ] && { [ -z "$enc" ] || [ "$enc" = "none" ]; }; then
+		case "$ssid" in
+			""|OpenWrt|ImmortalWrt|ZWRT|ZWRT-2G|ZWRT-2.4G|ZWRT-5G|ZWRT-6G)
+				band="$(uci -q get "wireless.$dev.band")"
+				if [ "$band" = "5g" ]; then
+					uci -q set "wireless.$sec.ssid=ZWRT-5G"
+				elif [ "$band" = "2g" ]; then
+					uci -q set "wireless.$sec.ssid=ZWRT-2.4G"
+				else
+					uci -q set "wireless.$sec.ssid=ZWRT-$dev"
+				fi
+				uci -q set "wireless.$sec.encryption=psk2"
+				uci -q set "wireless.$sec.key=12345678"
+				uci -q set "wireless.$sec.disabled=0"
+				;;
+			*)
+				# User already customized SSID; leave untouched.
+				;;
+		esac
+	fi
 
 	uci -q set "wireless.$sec.custom_wifi_init_applied=1"
 	changed=1

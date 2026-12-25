@@ -65,7 +65,8 @@
 3. 保持默认参数即可（默认开启 `ccache` 缓存加速；首次编译约 60~90 分钟，后续约 20~35 分钟）。
 4. 编译完成后，会自动在 **`Releases`** 页面发布包含以下文件的压缩/镜像包：
    - `zwrt-zte-zx279133-zte_g7615av5-initramfs.itb`（首次 TTL 内存引导包）
-   - `zwrt-zte-zx279133-zte_g7615av5-squashfs-sysupgrade.bin`（正式持久化固件 / 后续网页升级包）
+   - `zwrt-zte-zx279133-zte_g7615av5-squashfs-sysupgrade.bin`（正式持久化固件 / 首次一键刷机与网页手动升级包）
+   - `zwrt-zte-zx279133-zte_g7615av5-squashfs-sysupgrade-r<修订号>-<短哈希>.bin`（供 `fwupdate` 插件在线自动比对与一键升级识别的同内容镜像）
    - `flash_g7615av5.bat` / `flash_g7615av5.sh` / `flash-kit-README.md`
    - `SHA256SUMS.txt` 与 `.manifest` 软件包清单
 

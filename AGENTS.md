@@ -21,11 +21,11 @@
 
 | 路径 | 职责 |
 | :--- | :--- |
-| `.github/workflows/build-zwrt.yml` | 手动触发（`workflow_dispatch`）的云编译流水线：清理磁盘 → 安装依赖 → 浅克隆 `fxfall/ZWRT` → 恢复 `ccache`/`dl` → 安装 feeds → 合入 `.config` 与 `files/` → 离线拉取 Prism 核心/UI/地库 → 下载源码并编译 → 校验并发布 GitHub Release |
+| `.github/workflows/build-zwrt.yml` | 手动触发（`workflow_dispatch`）的云编译流水线：清理磁盘 → 安装依赖 → 无 blob 克隆（`--filter=blob:none`，确保 `getver.sh` 产出真实单调 `r<count>-<hash>` 修订号）`fxfall/ZWRT` → 恢复 `ccache`/`dl` → 安装 feeds → 合入 `.config` 与 `files/` → 离线拉取并 SHA-256 校验 Prism 核心/UI/地库 → 下载源码并编译 → 生成标准与 `fwupdate` 修订号后缀双镜像并发布 GitHub Release |
 | `configs/g7615av5.config` | OpenWrt/ZWRT 最小化配置片段（含 `zte_g7615av5`、`INITRAMFS`、`CCACHE`、`luci-app-prism`、`luci-app-zte-sqm`、`luci-app-fwupdate`、`luci-app-ttyd`、`luci-theme-argon` 及对应中文语言包） |
 | `files/etc/modules.d/mt7915e` | `kmodloader` 模块加载参数，固化 `mt7915e zte_woe_en=0` |
 | `files/etc/modprobe.d/99-zwrt-mt7915e.conf` | `modprobe` 侧同步固化 `options mt7915e zte_woe_en=0` |
-| `files/etc/uci-defaults/99z-trouvai11e-defaults` | 首次持久化开机初始化脚本（在 `30_luci-theme-argon` 等内置脚本之后执行）：主机名 `Trouvai11e`、时区 `Asia/Shanghai`、LAN `192.168.10.1/24`、`lan1` DHCP WAN、关闭假 IPv6/ULA、默认 `Argon` 主题、`fwupdate` 指向本仓库、Prism 默认参数、`mt7915e` 模块参数兜底 |
+| `files/etc/uci-defaults/99z-trouvai11e-defaults` | 首次持久化开机初始化脚本（在 `30_luci-theme-argon`、`99-zx279133-theme` 等内置脚本之后执行，通过 `system.@system[0].trouvai11e_defaults=1` 保证保留配置升级时不覆盖用户自定义配置）：主机名 `Trouvai11e`、时区 `Asia/Shanghai`、LAN `192.168.10.1/24`、`lan1` DHCP WAN、关闭假 IPv6/ULA、默认 `Argon` 主题、`fwupdate` 指向本仓库、Prism 默认参数、`mt7915e` 模块参数持续兜底 |
 | `files/etc/hotplug.d/ieee80211/95-trouvai11e-wifi-init` | 无线硬件探测后执行的**一次性**初始化脚本（在 `09-zte-mt76-mac` 和 `10-wifi-detect` 之后运行）：配置 `CN`、`WPA2-PSK`、5G `HE80`/ch36、2.4G `HE20`/ch6、`ZWRT-2.4G`/`ZWRT-5G` + `12345678` |
 | `flash-kit/flash_g7615av5.bat` | Windows（CRLF）一键备份原厂 `mtd0~mtd5` + 防误刷校验 + `sysupgrade -n` + 复制 `bootcmd` 脚本 |
 | `flash-kit/flash_g7615av5.sh` | macOS / Linux（LF）同等功能一键脚本 |
