@@ -1,0 +1,88 @@
+#!/bin/sh
+# Initialize stable Wi-Fi 6 defaults once on first persistent flash boot.
+# Runs after 09-zte-mt76-mac and 10-wifi-detect; skipped in initramfs recovery mode.
+# Never overwrites user-customized SSID/password or sysupgrade-preserved settings.
+
+[ "$ACTION" = "add" ] || exit 0
+grep -qs ' / overlay ' /proc/mounts || exit 0
+[ -f /etc/config/wireless ] || exit 0
+
+lock_dir="/tmp/trouvai11e-wifi-init.lock"
+tries=0
+while ! mkdir "$lock_dir" 2>/dev/null; do
+	tries=$((tries + 1))
+	[ "$tries" -ge 30 ] && exit 0
+	sleep 1
+done
+trap 'rmdir "$lock_dir" 2>/dev/null' EXIT INT TERM
+
+. /lib/functions.sh
+
+changed=0
+
+init_wifi_device() {
+	local sec="$1" applied band
+	config_get applied "$sec" custom_wifi_init_applied
+	[ "$applied" = "1" ] && return 0
+
+	config_get band "$sec" band
+	uci -q set "wireless.$sec.disabled=0"
+	uci -q set "wireless.$sec.country=CN"
+	uci -q set "wireless.$sec.cell_density=0"
+	if [ "$band" = "5g" ]; then
+		uci -q set "wireless.$sec.htmode=HE80"
+		uci -q set "wireless.$sec.channel=36"
+	elif [ "$band" = "2g" ]; then
+		uci -q set "wireless.$sec.htmode=HE20"
+		uci -q set "wireless.$sec.channel=6"
+	fi
+	uci -q set "wireless.$sec.custom_wifi_init_applied=1"
+	changed=1
+}
+
+init_wifi_iface() {
+	local sec="$1" applied mode dev band ssid
+	config_get applied "$sec" custom_wifi_init_applied
+	[ "$applied" = "1" ] && return 0
+
+	config_get mode "$sec" mode
+	[ "$mode" = "ap" ] || return 0
+
+	config_get dev "$sec" device
+	[ -n "$dev" ] || return 0
+
+	config_get ssid "$sec" ssid
+	case "$ssid" in
+		""|OpenWrt|ZWRT|ZWRT-2G|ZWRT-5G|ZWRT-6G)
+			band="$(uci -q get "wireless.$dev.band")"
+			if [ "$band" = "5g" ]; then
+				uci -q set "wireless.$sec.ssid=ZWRT-5G"
+			elif [ "$band" = "2g" ]; then
+				uci -q set "wireless.$sec.ssid=ZWRT-2.4G"
+			else
+				uci -q set "wireless.$sec.ssid=ZWRT-$dev"
+			fi
+			uci -q set "wireless.$sec.encryption=psk2"
+			uci -q set "wireless.$sec.key=12345678"
+			uci -q set "wireless.$sec.disabled=0"
+			;;
+		*)
+			# User already customized SSID; leave untouched.
+			;;
+	esac
+
+	uci -q set "wireless.$sec.custom_wifi_init_applied=1"
+	changed=1
+}
+
+config_load wireless
+config_foreach init_wifi_device wifi-device
+config_foreach init_wifi_iface wifi-iface
+
+if [ "$changed" != "0" ]; then
+	uci -q commit wireless
+	ubus call network reload >/dev/null 2>&1 || true
+	ubus call network.wireless retry >/dev/null 2>&1 || true
+fi
+
+exit 0

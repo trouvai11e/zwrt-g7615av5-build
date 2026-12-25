@@ -1,0 +1,103 @@
+# zwrt-g7615av5-build
+
+面向 **中兴 ZTE ZXHN G7615AV5（ZX279133）** 的 [ZWRT（ImmortalWrt）](https://github.com/fxfall/ZWRT) 自动云编译与刷机仓库。  
+专为 **二级路由科学上网（PC 有线直连 + 手机连 Wi-Fi 6，导入 Clash 订阅即用）** 场景定制，基于官方主线 `fxfall/ZWRT (next)`，内置离线 Prism 硬件加速核心与双平台一键备份刷机工具包。
+
+> 仓库内**不包含**任何个人订阅链接、节点密钥或真实密码，可直接设为 Public 公开仓库。
+
+---
+
+## 一、成品固件默认状态一览
+
+*(以下个性化配置仅在正式刷机后的持久化系统中生效，首次 TTL 引导 `initramfs.itb` 内存版时仍保持原版 `192.168.1.1`，不影响刷机流程)*
+
+| 项目 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| **上游基线** | `fxfall/ZWRT` (`next`) | 官方开源主线（ZFP v4 NPU 硬件转发 + BTTL SEC 硬件加解密） |
+| **管理地址** | `http://192.168.10.1` | 避开三大运营商光猫默认 `192.168.1.1` 及常见主路由网段 |
+| **登录凭据** | `root` / 初始无密码 | 首次登录后请立即在 `系统 → 管理权` 设置密码 |
+| **主机名 / 时区** | `Trouvai11e` / `Asia/Shanghai` | 默认中文界面，默认主题 **`Argon`**（保留原生 Design 可随时切换） |
+| **网口分工** | `2.5G 口 (lan1)` = WAN<br>`LAN2~LAN4` = LAN | `lan1` 通过 DHCP 接上级主路由或光猫；PC 插千兆口自动上网 |
+| **IPv6 策略** | 关闭假 ULA IPv6 | 移除 `wan6` 与 LAN RA/DHCPv6/NDP，避免国内 App 访问黑洞卡顿 |
+| **Wi-Fi 6** | `ZWRT-2.4G` / `ZWRT-5G`<br>初始密码 `12345678` | 默认开启、纯 `WPA2-PSK`、`CN`、5G `HE80` / 2.4G `HE20`、固化 `zte_woe_en=0` 避坑；**请第一时间改密**（保留配置升级不覆盖自定义修改） |
+| **科学上网** | `Prism`（默认关闭） | 编译期离线预打包 **`mihomo-zte`** 硬件加解密内核 + 精简 `MetaCubeXD` + `geoip-lite` / `geosite-lite`，直接填 Clash 订阅（FlClash / Clash Verge 通用）并勾选启用即可 |
+| **预装工具** | `ZTE SQM`、`fwupdate`、`ttyd`、`Argon` | 硬件流控、在线一键升级（指向本仓库）、网页终端、美观主题 |
+
+---
+
+## 二、仓库结构
+
+```text
+.
+├── .github/workflows/
+│   └── build-zwrt.yml               # GitHub Actions 手动一键云编译 + 发布 Release
+├── configs/
+│   └── g7615av5.config              # G7615AV5 机型与精简插件配置（预留可选包注释）
+├── files/
+│   └── etc/
+│       ├── hotplug.d/ieee80211/
+│       │   └── 95-trouvai11e-wifi-init   # 首次开机 Wi-Fi 6 稳定初始化（仅执行一次）
+│       ├── modprobe.d/
+│       │   └── 99-zwrt-mt7915e.conf      # 禁用 MT7916 WOE 卸载，防二级路由断流
+│       ├── modules.d/
+│       │   └── mt7915e                   # kmodloader 启动参数兜底 zte_woe_en=0
+│       └── uci-defaults/
+│           └── 99z-trouvai11e-defaults   # 二级路由网络、主题、Prism、fwupdate 默认值
+├── flash-kit/
+│   ├── flash_g7615av5.bat           # Windows 一键备份原厂 mtd0~mtd5 + 刷机脚本
+│   ├── flash_g7615av5.sh            # macOS / Linux 一键备份原厂 + 刷机脚本
+│   └── README.md                    # G7615AV5 TTL 刷机全流程 SOP 与回退指南
+├── AGENTS.md                        # 供后续 AI 接手、维护与安全审核的项目规范
+└── README.md                        # 本说明文档
+```
+
+---
+
+## 三、如何云编译固件（GitHub Actions）
+
+### 1. 建议先将仓库设为 Public（推荐）
+- **Public 公开仓库**可享受 GitHub Actions **无限免费编译时长**，且路由器内置的 **`fwupdate` 插件**能直接在线检测并一键升级本仓库发布的 Release。
+- 设置入口：GitHub 仓库页 → `Settings` → 页面底部 `Danger Zone` → `Change repository visibility` → 选 `Public`。
+
+### 2. 手动一键触发编译
+1. 打开 GitHub 仓库的 **`Actions`** 标签页。
+2. 左侧选中 **`Build ZWRT Firmware (G7615AV5)`** → 点击右侧 **`Run workflow`**。
+3. 保持默认参数即可（默认开启 `ccache` 缓存加速；首次编译约 60~90 分钟，后续约 20~35 分钟）。
+4. 编译完成后，会自动在 **`Releases`** 页面发布包含以下文件的压缩/镜像包：
+   - `zwrt-zte-zx279133-zte_g7615av5-initramfs.itb`（首次 TTL 内存引导包）
+   - `zwrt-zte-zx279133-zte_g7615av5-squashfs-sysupgrade.bin`（正式持久化固件 / 后续网页升级包）
+   - `flash_g7615av5.bat` / `flash_g7615av5.sh` / `flash-kit-README.md`
+   - `SHA256SUMS.txt` 与 `.manifest` 软件包清单
+
+---
+
+## 四、首次刷机与后续升级
+
+- **首次从原厂系统刷入（需 3.3V USB-TTL）**：请严格按照 [`flash-kit/README.md`](flash-kit/README.md) 的五阶段步骤操作，切勿套用其他型号偏移（G7615AV5 必须为 `0x01700000`）。
+- **日常升级新版本**：
+  - 仓库公开后，直接在 LuCI 的 `系统 → 固件升级 (fwupdate)` 检测并一键升级；
+  - 或在 Releases 下载新版 `*-squashfs-sysupgrade.bin`，进入 `系统 → 备份与升级` 刷写即可。
+
+---
+
+## 五、自定义配置指南
+
+- **增删插件**：编辑 [`configs/g7615av5.config`](configs/g7615av5.config)（里面已注释预留了 `tailscale`、`luci-app-zte-iptv`、`luci-app-ksmbd`、USB 存储、诊断工具等常用包，取消注释后重新触发编译即可）。
+- **修改默认 IP / 主机名 / Wi-Fi 预设**：分别修改 [`files/etc/uci-defaults/99z-trouvai11e-defaults`](files/etc/uci-defaults/99z-trouvai11e-defaults) 与 [`files/etc/hotplug.d/ieee80211/95-trouvai11e-wifi-init`](files/etc/hotplug.d/ieee80211/95-trouvai11e-wifi-init)。
+
+---
+
+## 六、关键避坑清单
+
+1. **切勿在 MetaCubeXD 面板点击「更新内核」**：预置的 `mihomo-zte` 是针对中兴 ZX279133 **BTTL SEC 硬件加解密**定制的 ARM64 内核，点面板升级会被覆盖为普通版导致失去硬件加速或报错。升级内核请直接重新运行本仓库 GitHub Actions。
+2. **为何禁用 Wi-Fi WOE (`zte_woe_en=0`)**：对应上游 ZWRT `#255` / `#297` 已知问题——G7615AV5 在二级路由场景开启 MT7916 WOE 易出现无线丢包假死；关闭 WOE 不影响有线 NPU 硬件转发与 BTTL SEC 加速。
+3. **防火墙不要开启 `flow_offloading_hw`**：ZWRT 已自带中兴专用 ZFP v4 NPU 硬件加速，再叠加通用软件/硬件流卸载反而会导致无线掉线或代理异常。
+4. **新版 Xray Reality 节点握手失败**：若服务端升级至 Xray `26.9.8+` 并强制校验后量子密钥交换，请在订阅节点 `reality-opts:` 下添加 `support-x25519mlkem768: true`。
+
+---
+
+## 致谢
+
+- 上游固件源码：[fxfall/ZWRT](https://github.com/fxfall/ZWRT)
+- 自动化构建与避坑方案参考：[oxkearss/my-zwrt-build](https://github.com/oxkearss/my-zwrt-build)
+- 硬件加速核心与面板规则：[mihomo-zte](https://github.com/v62p7w24s9-pixel/mihomo-zte) / [MetaCubeXD](https://github.com/MetaCubeX/metacubexd) / [meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat)

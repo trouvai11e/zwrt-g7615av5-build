@@ -1,0 +1,14 @@
+# Local build directories & artifacts
+zwrt/
+release/
+backup/
+*.bin
+*.itb
+*.img
+*.tar.zst
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp
+*~

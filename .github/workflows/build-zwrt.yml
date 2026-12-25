@@ -1,0 +1,222 @@
+name: Build ZWRT Firmware (G7615AV5)
+
+on:
+  workflow_dispatch:
+    inputs:
+      config_file:
+        description: "OpenWrt/ZWRT 配置文件路径"
+        required: true
+        default: "configs/g7615av5.config"
+      zwrt_branch:
+        description: "上游 fxfall/ZWRT 分支名"
+        required: true
+        default: "next"
+      enable_ccache:
+        description: "启用 ccache + dl 缓存加速（首次建缓存，后续编译大幅提速）"
+        type: boolean
+        default: true
+      all_kmods:
+        description: "同时编译全部 kmod 内核模块并打包（自建软件源时开启）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: file_macro,locale,time_macros
+      CCACHE_MAXSIZE: 4G
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler file flex gawk gettext \
+            gcc-multilib g++-multilib git gperf haveged help2man intltool \
+            lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev \
+            libssl-dev libtool libyaml-dev lld llvm ninja-build p7zip p7zip-full patch \
+            pkgconf python3 python3-pip python3-ply python3-docutils python3-pyelftools \
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo time \
+            uglifyjs upx-ucl unzip wget xmlto xsltproc xxd zlib1g-dev zstd
+
+      - name: Clone fxfall/ZWRT
+        id: zwrt
+        env:
+          ZWRT_BRANCH: ${{ inputs.zwrt_branch || 'next' }}
+        run: |
+          git clone --depth=1 -b "${ZWRT_BRANCH}" https://github.com/fxfall/ZWRT.git zwrt
+          SHA=$(git -C zwrt rev-parse --short HEAD)
+          DATE=$(TZ='Asia/Shanghai' date +'%Y%m%d')
+          echo "branch=${ZWRT_BRANCH}" >> "$GITHUB_OUTPUT"
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "date=${DATE}" >> "$GITHUB_OUTPUT"
+          echo "tag=zwrt-${DATE}-${SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore ccache & dl cache
+        if: ${{ inputs.enable_ccache }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            zwrt/.ccache
+            zwrt/dl
+          key: zwrt-g7615av5-ccache-${{ hashFiles('configs/**') }}-${{ github.run_id }}
+          restore-keys: |
+            zwrt-g7615av5-ccache-${{ hashFiles('configs/**') }}-
+            zwrt-g7615av5-ccache-
+
+      - name: Update & install feeds
+        working-directory: zwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Apply .config & overlay files
+        env:
+          CONFIG_FILE: ${{ inputs.config_file || 'configs/g7615av5.config' }}
+          ENABLE_CCACHE: ${{ inputs.enable_ccache }}
+          ALL_KMODS: ${{ inputs.all_kmods || false }}
+        run: |
+          test -f "${CONFIG_FILE}"
+          cp "${CONFIG_FILE}" zwrt/.config
+          if [ -d files ]; then
+            mkdir -p zwrt/files
+            cp -a files/. zwrt/files/
+            chmod +x zwrt/files/etc/uci-defaults/* 2>/dev/null || true
+            chmod +x zwrt/files/etc/hotplug.d/ieee80211/* 2>/dev/null || true
+          fi
+          if [ "${ENABLE_CCACHE}" = "true" ]; then
+            printf '\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> zwrt/.config
+          fi
+          if [ "${ALL_KMODS}" = "true" ]; then
+            echo "CONFIG_ALL_KMODS=y" >> zwrt/.config
+          fi
+          cd zwrt
+          make defconfig
+          echo "===== Key resolved config symbols ====="
+          grep -E '^CONFIG_(TARGET_zte_zx279133_DEVICE_zte_g7615av5|TARGET_ROOTFS_INITRAMFS|PACKAGE_luci-app-prism|PACKAGE_luci-app-zte-sqm|PACKAGE_luci-app-fwupdate|PACKAGE_luci-app-ttyd|PACKAGE_luci-theme-argon)=' .config || true
+          grep -q '^CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615av5=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
+
+      - name: Bundle Prism offline core, UI & geodata
+        id: prism
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! grep -q '^CONFIG_PACKAGE_luci-app-prism=y$' zwrt/.config; then
+            echo "luci-app-prism not enabled; skipping offline bundle."
+            echo "mihomo_tag=skipped" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          mkdir -p zwrt/files/etc/prism/core zwrt/files/etc/prism/ui zwrt/files/etc/prism/geodata
+
+          # 1. Pre-bundle latest ZTE BTTL SEC hardware-accelerated mihomo-zte ARM64 core
+          MIHOMO_JSON=$(curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            https://api.github.com/repos/v62p7w24s9-pixel/mihomo-zte/releases/latest)
+          MIHOMO_TAG=$(printf '%s' "${MIHOMO_JSON}" | python3 -c "import sys, json; print(json.load(sys.stdin)['tag_name'])")
+          MIHOMO_URL=$(printf '%s' "${MIHOMO_JSON}" | python3 -c 'import sys, json; assets = [a for a in json.load(sys.stdin)["assets"] if a["name"].endswith(".gz")]; arm64 = [a for a in assets if "arm64" in a["name"].lower() or "aarch64" in a["name"].lower()]; print((arm64 or assets)[0]["browser_download_url"])')
+          echo "mihomo_tag=${MIHOMO_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Downloading Mihomo-ZTE (${MIHOMO_TAG}): ${MIHOMO_URL}"
+          curl -fsSL "${MIHOMO_URL}" | gzip -dc > zwrt/files/etc/prism/core/mihomo
+          chmod 755 zwrt/files/etc/prism/core/mihomo
+          file zwrt/files/etc/prism/core/mihomo | grep -q 'ARM aarch64'
+
+          # 2. Pre-bundle latest MetaCubeXD static UI (strip optional font files to save flash)
+          curl -fsSL https://github.com/MetaCubeX/metacubexd/releases/latest/download/compressed-dist.tgz -o /tmp/metacubexd.tgz
+          rm -rf /tmp/metacubexd_extract && mkdir -p /tmp/metacubexd_extract
+          tar -xzf /tmp/metacubexd.tgz -C /tmp/metacubexd_extract
+          UI_SRC=$(dirname "$(find /tmp/metacubexd_extract -maxdepth 3 -name index.html | head -n 1)")
+          cp -r "${UI_SRC}"/. zwrt/files/etc/prism/ui/
+          find zwrt/files/etc/prism/ui -type f \( \
+            -iname '*.woff2' -o -iname '*.woff' -o -iname '*.ttf' -o -iname '*.otf' \
+          \) -delete 2>/dev/null || true
+          test -f zwrt/files/etc/prism/ui/index.html
+
+          # 3. Pre-bundle slim GeoIP + GeoSite (keeps domestic domains on NPU hardware direct path)
+          curl -fsSL https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip-lite.metadb \
+            -o zwrt/files/etc/prism/geodata/geoip.metadb
+          curl -fsSL https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite-lite.dat \
+            -o zwrt/files/etc/prism/geodata/GeoSite.dat
+          test -s zwrt/files/etc/prism/geodata/geoip.metadb
+          test -s zwrt/files/etc/prism/geodata/GeoSite.dat
+
+          ls -lh zwrt/files/etc/prism/core/mihomo zwrt/files/etc/prism/geodata/
+          du -sh zwrt/files/etc/prism/ui/
+
+      - name: Download sources
+        working-directory: zwrt
+        run: |
+          rm -rf dl/go-mod-cache
+          make download -j"$(nproc)"
+          find dl -maxdepth 1 -type f -size -1024c -exec rm -f {} \;
+
+      - name: Build firmware
+        working-directory: zwrt
+        env:
+          ENABLE_CCACHE: ${{ inputs.enable_ccache }}
+        run: |
+          if [ "${ENABLE_CCACHE}" = "true" ]; then
+            CCACHE_DIR="$PWD/.ccache" ccache -z || true
+          fi
+          make -j"$(nproc)" || make -j1 V=s
+          if [ "${ENABLE_CCACHE}" = "true" ]; then
+            echo "===== ccache 命中率统计 ====="
+            CCACHE_DIR="$PWD/.ccache" ccache -s || true
+          fi
+
+      - name: Collect & verify artifacts
+        env:
+          ALL_KMODS: ${{ inputs.all_kmods || false }}
+        run: |
+          mkdir -p release
+          find zwrt/bin/targets/zte/zx279133 -maxdepth 1 -type f -exec cp -v {} release/ \;
+          ls -1 release/*g7615av5*initramfs.itb
+          ls -1 release/*g7615av5*squashfs-sysupgrade.bin
+
+          cp -v flash-kit/flash_g7615av5.bat release/
+          cp -v flash-kit/flash_g7615av5.sh release/
+          chmod +x release/flash_g7615av5.sh
+          cp -v flash-kit/README.md release/flash-kit-README.md
+
+          if [ "${ALL_KMODS}" = "true" ] && [ -d zwrt/bin/targets/zte/zx279133/packages ]; then
+            tar -C zwrt/bin/targets/zte/zx279133 -cf - packages | zstd -T0 -9 -o release/zwrt-kmods-packages.tar.zst
+          fi
+
+          (cd release && sha256sum *g7615av5* flash_g7615av5.bat flash_g7615av5.sh > SHA256SUMS.txt)
+          ls -lh release/
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.zwrt.outputs.tag }}
+          name: "ZWRT G7615AV5 (${{ steps.zwrt.outputs.tag }})"
+          body: |
+            自动构建的 **ZTE ZXHN G7615AV5** ZWRT（ImmortalWrt）固件。
+
+            - **上游源码**：`fxfall/ZWRT@${{ steps.zwrt.outputs.branch }}` (`${{ steps.zwrt.outputs.sha }}`)
+            - **配置文件**：`${{ inputs.config_file || 'configs/g7615av5.config' }}`
+            - **离线 Prism 核心**：`mihomo-zte` (`${{ steps.prism.outputs.mihomo_tag }}`) + 精简版 `MetaCubeXD` + `geoip-lite` / `geosite-lite`
+            - **已装插件**：`Prism`、`ZTE SQM`、`fwupdate`、`ttyd`、`Argon` 主题
+            - **默认参数**（仅首次持久化刷机生效，不影响 `initramfs` 内存刷机 `192.168.1.1`）：
+              - 管理后台：`http://192.168.10.1`（`root` / 初始无密码，主机名 `Trouvai11e`，默认 `Argon` 主题）
+              - 网口分工：`2.5G 口 (lan1)` = DHCP WAN（接上级主路由/光猫），`LAN2~LAN4` = LAN（PC 有线直连）
+              - Wi-Fi 6：`ZWRT-2.4G` / `ZWRT-5G`，占位密码 `12345678`（`WPA2-PSK` / `CN` / `zte_woe_en=0`，**首次登录请立即改密**）
+              - IPv6：已关闭假 ULA IPv6，避免国内 App 卡顿黑洞
+            - 仓库内**不包含**任何个人订阅、密钥或私密信息。
+          files: release/*
