@@ -21,7 +21,7 @@
 | **IPv6 策略** | 关闭假 ULA IPv6 | 移除 `wan6` 与 LAN RA/DHCPv6/NDP，避免国内 App 访问黑洞卡顿 |
 | **Wi-Fi 6** | `ZWRT-2.4G` / `ZWRT-5G`<br>初始密码 `12345678` | 默认开启、纯 `WPA2-PSK`、`CN`、5G `HE80` / 2.4G `HE20`、固化 `zte_woe_en=0` 与 `he_bss_color_enabled=0` 避坑；**请第一时间改密**（保留配置升级不覆盖自定义修改） |
 | **科学上网** | `Prism`（默认关闭） | 编译期离线预打包 **`mihomo-zte`** 硬件加解密内核 + 精简 `MetaCubeXD`（`http://192.168.10.1:9090/ui/`，默认无密钥自动同源直连） + `geoip-lite` / `geosite-lite`，直接填 Clash 订阅（FlClash / Clash Verge 通用）并勾选启用即可 |
-| **预装工具** | `ZTE SQM`、`fwupdate`、`ttyd`、`Argon` | 硬件流控、在线一键升级（指向本仓库）、网页终端、美观主题 |
+| **预装工具** | `ZTE SQM`、`ZTE Ops`、`fwupdate`、`ttyd`、`WOL`、`FileManager`、`htop`、`iperf3`、`Argon` | 硬件流控、NPU 只读诊断与硬件流量统计、在线一键升级（指向本仓库）、网页终端、网络唤醒、网页文件管理、排障测速工具、美观主题 |
 
 ---
 
@@ -80,7 +80,7 @@
 
 ## 五、自定义配置指南
 
-- **增删插件**：编辑 [`configs/g7615av5.config`](configs/g7615av5.config)（里面已注释预留了 `tailscale`、`luci-app-zte-iptv`、`luci-app-ksmbd`、USB 存储、诊断工具等常用包，取消注释后重新触发编译即可）。
+- **增删插件**：编辑 [`configs/g7615av5.config`](configs/g7615av5.config)（里面已注释预留了 `tailscale`（含 LuCI 界面）、`luci-app-zte-iptv`、`luci-app-ksmbd` 与 USB 文件系统自动挂载等可选包，取消注释后重新触发编译即可）。
 - **修改默认 IP / 主机名 / Wi-Fi 预设**：分别修改 [`files/etc/uci-defaults/99z-trouvai11e-defaults`](files/etc/uci-defaults/99z-trouvai11e-defaults) 与 [`files/etc/hotplug.d/ieee80211/95-trouvai11e-wifi-init`](files/etc/hotplug.d/ieee80211/95-trouvai11e-wifi-init)。
 
 ---
