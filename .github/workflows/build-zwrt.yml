@@ -98,6 +98,7 @@ jobs:
           ALL_KMODS: ${{ inputs.all_kmods || false }}
         run: |
           test -f "${CONFIG_FILE}"
+          REQ_PKGS=$(grep -E '^CONFIG_PACKAGE_[A-Za-z0-9._+-]+=y$' "${CONFIG_FILE}" || true)
           cp "${CONFIG_FILE}" zwrt/.config
           if [ -d files ]; then
             mkdir -p zwrt/files
@@ -114,9 +115,17 @@ jobs:
           cd zwrt
           make defconfig
           echo "===== Key resolved config symbols ====="
-          grep -E '^CONFIG_(TARGET_zte_zx279133_DEVICE_zte_g7615av5|TARGET_ROOTFS_INITRAMFS|PACKAGE_luci-app-prism|PACKAGE_luci-app-zte-sqm|PACKAGE_luci-app-fwupdate|PACKAGE_luci-app-ttyd|PACKAGE_luci-theme-argon)=' .config || true
+          grep -E '^CONFIG_(TARGET_zte_zx279133_DEVICE_zte_g7615av5|TARGET_ROOTFS_INITRAMFS|PACKAGE_luci-app-prism|PACKAGE_luci-app-zte-sqm|PACKAGE_luci-app-zte-ops|PACKAGE_luci-app-fwupdate|PACKAGE_luci-app-ttyd|PACKAGE_luci-app-wol|PACKAGE_luci-app-filemanager|PACKAGE_htop|PACKAGE_iperf3|PACKAGE_luci-theme-argon)=' .config || true
           grep -q '^CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615av5=y$' .config
           grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
+          missing=0
+          for sym in ${REQ_PKGS}; do
+            if ! grep -Fxq "${sym}" .config; then
+              echo "ERROR: ${sym} (requested in ${CONFIG_FILE}) was dropped by make defconfig" >&2
+              missing=1
+            fi
+          done
+          test "${missing}" -eq 0
 
       - name: Bundle Prism offline core, UI & geodata
         id: prism
@@ -263,7 +272,7 @@ jobs:
             - **上游源码**：`fxfall/ZWRT@${{ steps.zwrt.outputs.branch }}` (`${{ steps.zwrt.outputs.rev }}` / `${{ steps.zwrt.outputs.sha }}`)
             - **配置文件**：`${{ inputs.config_file || 'configs/g7615av5.config' }}`
             - **离线 Prism 核心**：`mihomo-zte` (`${{ steps.prism.outputs.mihomo_tag }}`) + 精简版 `MetaCubeXD` + `geoip-lite` / `geosite-lite`（均已通过 SHA-256 完整性校验）
-            - **已装插件**：`Prism`、`ZTE SQM`、`fwupdate`、`ttyd`、`Argon` 主题
+            - **已装插件**：`Prism`、`ZTE SQM`、`ZTE Ops`、`fwupdate`、`ttyd`、`WOL`、`FileManager`、`htop`、`iperf3`、`Argon` 主题
             - **默认参数**（仅首次持久化刷机生效，保留配置升级不覆盖用户修改，且不影响 `initramfs` 内存刷机 `192.168.1.1`）：
               - 管理后台：`http://192.168.10.1`（`root` / 初始无密码，主机名 `Trouvai11e`，默认 `Argon` 主题）
               - 网口分工：`2.5G 口 (lan1)` = DHCP WAN（接上级主路由/光猫），`LAN2~LAN4` = LAN（PC 有线直连）
