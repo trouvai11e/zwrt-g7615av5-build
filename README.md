@@ -1,7 +1,7 @@
 # zwrt-g7615av5-build
 
 面向 **中兴 ZTE ZXHN G7615AV5（ZX279133）** 的 [ZWRT（ImmortalWrt）](https://github.com/fxfall/ZWRT) 自动云编译与刷机仓库。  
-专为 **二级路由科学上网（PC 有线直连 + 手机连 Wi-Fi 6，导入 Clash 订阅即用）** 场景定制，基于官方主线 `fxfall/ZWRT (next)`，内置离线 Prism 硬件加速核心与双平台一键备份刷机工具包。
+专为 **二级路由科学上网（PC 有线直连 + 手机连 Wi-Fi 6，导入自建 sing-box JSON 配置即用）** 场景定制，基于官方主线 `fxfall/ZWRT (next)`，内置离线 Prism 硬件加速核心（自维护 `trouvai11e/sing-box-zte`）与双平台一键备份刷机工具包。
 
 > 本仓库为 Public 公开仓库，仓库内**不包含**任何个人订阅链接、节点密钥或真实密码。
 
@@ -20,8 +20,8 @@
 | **网口分工** | `2.5G 口 (lan1)` = WAN<br>`LAN2~LAN4` = LAN | `lan1` 通过 DHCP 接上级主路由或光猫；PC 插千兆口自动上网 |
 | **IPv6 策略** | 关闭假 ULA IPv6 | 移除 `wan6` 与 LAN RA/DHCPv6/NDP，避免国内 App 访问黑洞卡顿 |
 | **Wi-Fi 6** | `ZWRT-2.4G` / `ZWRT-5G`<br>初始密码 `12345678` | 默认开启、纯 `WPA2-PSK`、`CN`、5G `HE80` / 2.4G `HE20`、固化 `zte_woe_en=0` 与 `he_bss_color_enabled=0` 避坑；**请第一时间改密**（保留配置升级不覆盖自定义修改） |
-| **科学上网** | `Prism`（默认关闭） | 编译期离线预打包 **`mihomo-zte`** 硬件加解密内核 + 精简 `MetaCubeXD`（`http://192.168.10.1:9090/ui/`，默认无密钥自动同源直连） + `geoip-lite` / `geosite-lite`，直接填 Clash 订阅（FlClash / Clash Verge 通用）并勾选启用即可 |
-| **预装工具** | `ZTE SQM`、`ZTE Ops`、`fwupdate`、`ttyd`、`WOL`、`FileManager`、`htop`、`iperf3`、`Argon` | 硬件流控、NPU 只读诊断与硬件流量统计、在线一键升级（指向本仓库）、网页终端、网络唤醒、网页文件管理、排障测速工具、美观主题 |
+| **科学上网** | `Prism`（默认关闭） | 编译期离线预打包自维护 **`trouvai11e/sing-box-zte`** 硬件加解密内核（无 UPX 精简版） + 精简 **`Zashboard`**（`http://192.168.10.1:9090/ui/`，原生支持查询参数与同源自动连接） + **`geoip-cn.srs` / `geosite-cn.srs`**，导入 sing-box JSON 配置并勾选启用即可 |
+| **预装工具** | `ZTE SQM`、`ZTE Ops`、`fwupdate`、`ttyd`、`WOL`、`FileManager`、`htop`、`iperf3`、`unzip`、`Argon` | 硬件流控、NPU 只读诊断与硬件流量统计、在线一键升级（指向本仓库）、网页终端、网络唤醒、网页文件管理、排障测速工具、Zashboard `.zip` 解压支持、美观主题 |
 
 ---
 
@@ -87,11 +87,11 @@
 
 ## 六、关键避坑清单
 
-1. **切勿在 MetaCubeXD 面板点击「更新内核」**：预置的 `mihomo-zte` 是针对中兴 ZX279133 **BTTL SEC 硬件加解密**定制的 ARM64 内核，点面板升级会被覆盖为普通版导致失去硬件加速或报错。升级内核请直接重新运行本仓库 GitHub Actions。
+1. **切勿在 Zashboard 面板点击「更新内核」**：预置的 `sing-box-zte` 是针对中兴 ZX279133 **BTTL SEC 硬件加解密**定制的无 UPX 精简 ARM64 内核，点面板升级会被覆盖为普通版导致失去硬件加速或报错。升级内核请使用 **LuCI → 服务 → Prism** 内的在线核心更新（已指向 `trouvai11e/sing-box-zte`），或重新运行本仓库 GitHub Actions。
 2. **为何禁用 Wi-Fi WOE (`zte_woe_en=0`)**：对应上游 ZWRT `#255` / `#297` 已知问题——G7615AV5 在二级路由场景开启 MT7916 WOE 易出现无线丢包假死；关闭 WOE 不影响有线 NPU 硬件转发与 BTTL SEC 加速。
 3. **为何禁用 Wi-Fi 6 BSS Color (`he_bss_color_enabled=0`)**：上游 `fxfall/ZWRT` 当前 `hostapd`（`2025-08-26`）尚未合入 OpenWrt 主线的 CCA 状态机修复补丁，邻居同频 Wi-Fi 6 撞色时易触发 CCA 倒计时卡死并导致系统日志每 6 秒刷屏 `Cannot set beacons during CCA period`；关闭后不影响 802.11ax / HE80 满速协商。
 4. **防火墙不要开启 `flow_offloading_hw`**：ZWRT 已自带中兴专用 ZFP v4 NPU 硬件加速，再叠加通用软件/硬件流卸载反而会导致无线掉线或代理异常。
-5. **新版 Xray Reality 节点握手失败**：若服务端升级至 Xray `26.9.8+` 并强制校验后量子密钥交换，请在订阅节点 `reality-opts:` 下添加 `support-x25519mlkem768: true`。
+5. **需要切回 Mihomo 内核时**：可在 `服务 → Prism → 基本设置` 中将转发引擎内核切换为 `mihomo`，按需下载对应核心并导入 Clash YAML 订阅。
 
 ---
 
@@ -99,4 +99,4 @@
 
 - 上游固件源码：[fxfall/ZWRT](https://github.com/fxfall/ZWRT)
 - 自动化构建与避坑方案参考：[oxkearss/my-zwrt-build](https://github.com/oxkearss/my-zwrt-build)
-- 硬件加速核心与面板规则：[mihomo-zte](https://github.com/v62p7w24s9-pixel/mihomo-zte) / [MetaCubeXD](https://github.com/MetaCubeX/metacubexd) / [meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat)
+- 硬件加速核心与面板规则：[trouvai11e/sing-box-zte](https://github.com/trouvai11e/sing-box-zte) / [v62p7w24s9-pixel/sing-box-zte](https://github.com/v62p7w24s9-pixel/sing-box-zte) / [Zashboard](https://github.com/Zephyruso/zashboard) / [sing-geoip](https://github.com/SagerNet/sing-geoip) / [sing-geosite](https://github.com/SagerNet/sing-geosite)

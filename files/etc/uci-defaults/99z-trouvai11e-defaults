@@ -17,6 +17,15 @@ if [ -f /etc/config/fwupdate ]; then
 	fi
 fi
 
+# Point Prism sing-box updater to trouvai11e/sing-box-zte when unset or still on upstream default
+if [ -f /etc/config/prism ]; then
+	cur_sb_repo="$(uci -q get prism.config.singbox_github_repo)"
+	if [ -z "$cur_sb_repo" ] || [ "$cur_sb_repo" = "v62p7w24s9-pixel/sing-box-zte" ]; then
+		uci set prism.config.singbox_github_repo='trouvai11e/sing-box-zte'
+		uci commit prism
+	fi
+fi
+
 # Migrate untouched MetaCubeXD config.js across sysupgrade (/etc/prism/ui/ is in keep.d)
 # so defaultBackendURL points to the router's own origin instead of falling back to 127.0.0.1:9090
 if [ -f /etc/prism/ui/config.js ] && grep -q "defaultBackendURL:[[:space:]]*''" /etc/prism/ui/config.js; then
@@ -82,9 +91,12 @@ if [ -d /www/luci-static/argon ] && [ -f /etc/config/luci ]; then
 	uci commit luci
 fi
 
-# 5. Prism defaults (disabled until user imports Clash subscription; pre-bundled core, UI & geodata)
+# 5. Prism defaults (disabled until user imports sing-box JSON profile; pre-bundled core, UI & .srs rule-sets)
 if [ -f /etc/config/prism ]; then
 	uci set prism.config.enabled='0'
+	uci set prism.config.core_type='singbox'
+	uci set prism.config.ui_type='zashboard'
+	uci set prism.config.singbox_github_repo='trouvai11e/sing-box-zte'
 	uci set prism.config.ipv6='0'
 	uci set prism.config.bypass_quic='1'
 	uci set prism.config.sub_auto_update='1'

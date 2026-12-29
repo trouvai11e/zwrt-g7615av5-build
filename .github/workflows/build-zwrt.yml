@@ -115,7 +115,7 @@ jobs:
           cd zwrt
           make defconfig
           echo "===== Key resolved config symbols ====="
-          grep -E '^CONFIG_(TARGET_zte_zx279133_DEVICE_zte_g7615av5|TARGET_ROOTFS_INITRAMFS|PACKAGE_luci-app-prism|PACKAGE_luci-app-zte-sqm|PACKAGE_luci-app-zte-ops|PACKAGE_luci-app-fwupdate|PACKAGE_luci-app-ttyd|PACKAGE_luci-app-wol|PACKAGE_luci-app-filemanager|PACKAGE_htop|PACKAGE_iperf3|PACKAGE_luci-theme-argon)=' .config || true
+          grep -E '^CONFIG_(TARGET_zte_zx279133_DEVICE_zte_g7615av5|TARGET_ROOTFS_INITRAMFS|PACKAGE_luci-app-prism|PACKAGE_unzip|PACKAGE_luci-app-zte-sqm|PACKAGE_luci-app-zte-ops|PACKAGE_luci-app-fwupdate|PACKAGE_luci-app-ttyd|PACKAGE_luci-app-wol|PACKAGE_luci-app-filemanager|PACKAGE_htop|PACKAGE_iperf3|PACKAGE_luci-theme-argon)=' .config || true
           grep -q '^CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615av5=y$' .config
           grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
           missing=0
@@ -134,80 +134,106 @@ jobs:
         run: |
           if ! grep -q '^CONFIG_PACKAGE_luci-app-prism=y$' zwrt/.config; then
             echo "luci-app-prism not enabled; skipping offline bundle."
-            echo "mihomo_tag=skipped" >> "$GITHUB_OUTPUT"
+            echo "singbox_tag=skipped" >> "$GITHUB_OUTPUT"
+            echo "zashboard_tag=skipped" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           mkdir -p zwrt/files/etc/prism/core zwrt/files/etc/prism/ui zwrt/files/etc/prism/geodata
 
-          # 1. Pre-bundle latest ZTE BTTL SEC hardware-accelerated mihomo-zte ARM64 core (strict arch + SHA-256 check)
-          MIHOMO_JSON=$(curl -fsSL --retry 3 --retry-delay 3 -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            https://api.github.com/repos/v62p7w24s9-pixel/mihomo-zte/releases/latest)
-          read -r MIHOMO_TAG MIHOMO_URL MIHOMO_SHA256 < <(printf '%s' "${MIHOMO_JSON}" | python3 -c '
+          # 1. Pre-bundle latest ZTE BTTL SEC hardware-accelerated sing-box-zte ARM64 core (no-UPX, strict arch + SHA-256 check)
+          SB_JSON=$(curl -fsSL --retry 3 --retry-delay 3 -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            https://api.github.com/repos/trouvai11e/sing-box-zte/releases/latest)
+          read -r SB_TAG SB_NAME SB_URL SB_SHA256 SB_SUMS_URL < <(printf '%s' "${SB_JSON}" | python3 -c '
           import json, sys
           rel = json.load(sys.stdin)
+          assets = rel.get("assets", [])
           arm64 = [
-              a for a in rel.get("assets", [])
-              if a.get("name", "").endswith(".gz")
-              and ("arm64" in a["name"].lower() or "aarch64" in a["name"].lower())
+              a for a in assets
+              if a.get("name", "").startswith("sing-box")
+              and "linux-arm64" in a["name"].lower()
+              and a["name"].endswith(".gz")
+              and not a["name"].endswith(".tar.gz")
+              and "compatible" not in a["name"].lower()
           ]
           if not arm64:
-              sys.exit("ERROR: no arm64/aarch64 .gz asset found in v62p7w24s9-pixel/mihomo-zte latest release")
+              sys.exit("ERROR: no sing-box linux-arm64 .gz asset found in trouvai11e/sing-box-zte latest release")
           asset = arm64[0]
+          digest = asset.get("digest") or ""
+          sha = digest.split("sha256:", 1)[1] if digest.startswith("sha256:") else "none"
+          sums = [
+              a["browser_download_url"] for a in assets
+              if a.get("name") in ("SHA256SUMS", "sha256sums", "SHA256SUMS.txt", "sha256sums.txt")
+          ]
+          print(rel["tag_name"], asset["name"], asset["browser_download_url"], sha, sums[0] if sums else "none")
+          ')
+          echo "singbox_tag=${SB_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Downloading sing-box-zte (${SB_TAG}): ${SB_URL}"
+          curl -fsSL --retry 3 --retry-delay 3 "${SB_URL}" -o /tmp/sing-box-zte.gz
+          if [ "${SB_SHA256}" = "none" ] && [ "${SB_SUMS_URL}" != "none" ]; then
+            curl -fsSL --retry 3 --retry-delay 3 "${SB_SUMS_URL}" -o /tmp/sing-box-zte.sums
+            SB_SHA256=$(awk -v f="${SB_NAME}" '{h=tolower($1); n=$2; sub(/^\*/, "", n); sub(/^\.\//, "", n); if (h ~ /^[0-9a-f]{64}$/ && n == f) { print h; exit }}' /tmp/sing-box-zte.sums)
+            rm -f /tmp/sing-box-zte.sums
+          fi
+          printf '%s\n' "${SB_SHA256}" | grep -Eq '^[0-9a-f]{64}$'
+          echo "${SB_SHA256}  /tmp/sing-box-zte.gz" | sha256sum -c -
+          gzip -dc /tmp/sing-box-zte.gz > zwrt/files/etc/prism/core/sing-box
+          rm -f /tmp/sing-box-zte.gz
+          chmod 755 zwrt/files/etc/prism/core/sing-box
+          file zwrt/files/etc/prism/core/sing-box | grep -q 'ARM aarch64'
+
+          # 2. Pre-bundle latest Zashboard static UI (dist-no-fonts.zip; natively reads query params & window.location.origin)
+          ZB_JSON=$(curl -fsSL --retry 3 --retry-delay 3 -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            https://api.github.com/repos/Zephyruso/zashboard/releases/latest)
+          read -r ZB_TAG ZB_URL ZB_SHA256 < <(printf '%s' "${ZB_JSON}" | python3 -c '
+          import json, sys
+          rel = json.load(sys.stdin)
+          matches = [a for a in rel.get("assets", []) if a.get("name") == "dist-no-fonts.zip"]
+          if not matches:
+              sys.exit("ERROR: dist-no-fonts.zip not found in Zephyruso/zashboard latest release")
+          asset = matches[0]
           digest = asset.get("digest") or ""
           sha = digest.split("sha256:", 1)[1] if digest.startswith("sha256:") else "none"
           print(rel["tag_name"], asset["browser_download_url"], sha)
           ')
-          echo "mihomo_tag=${MIHOMO_TAG}" >> "$GITHUB_OUTPUT"
-          echo "Downloading Mihomo-ZTE (${MIHOMO_TAG}): ${MIHOMO_URL}"
-          curl -fsSL --retry 3 --retry-delay 3 "${MIHOMO_URL}" -o /tmp/mihomo-zte.gz
-          if [ "${MIHOMO_SHA256}" != "none" ]; then
-            echo "${MIHOMO_SHA256}  /tmp/mihomo-zte.gz" | sha256sum -c -
+          echo "zashboard_tag=${ZB_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Downloading Zashboard (${ZB_TAG}): ${ZB_URL}"
+          curl -fsSL --retry 3 --retry-delay 3 "${ZB_URL}" -o /tmp/zashboard.zip
+          if [ "${ZB_SHA256}" != "none" ]; then
+            echo "${ZB_SHA256}  /tmp/zashboard.zip" | sha256sum -c -
           fi
-          gzip -dc /tmp/mihomo-zte.gz > zwrt/files/etc/prism/core/mihomo
-          rm -f /tmp/mihomo-zte.gz
-          chmod 755 zwrt/files/etc/prism/core/mihomo
-          file zwrt/files/etc/prism/core/mihomo | grep -q 'ARM aarch64'
-
-          # 2. Pre-bundle latest MetaCubeXD static UI (strip optional font files to save flash)
-          curl -fsSL --retry 3 --retry-delay 3 https://github.com/MetaCubeX/metacubexd/releases/latest/download/compressed-dist.tgz \
-            -o /tmp/metacubexd.tgz
-          rm -rf /tmp/metacubexd_extract && mkdir -p /tmp/metacubexd_extract
-          tar -xzf /tmp/metacubexd.tgz -C /tmp/metacubexd_extract
-          INDEX_HTML=$(find /tmp/metacubexd_extract -maxdepth 4 -name index.html | head -n 1)
+          rm -rf /tmp/zashboard_extract && mkdir -p /tmp/zashboard_extract
+          unzip -qo /tmp/zashboard.zip -d /tmp/zashboard_extract
+          INDEX_HTML=$(find /tmp/zashboard_extract -maxdepth 4 -name index.html | head -n 1)
           test -n "${INDEX_HTML}"
           UI_SRC=$(dirname "${INDEX_HTML}")
           cp -r "${UI_SRC}"/. zwrt/files/etc/prism/ui/
-          rm -rf /tmp/metacubexd.tgz /tmp/metacubexd_extract
+          rm -rf /tmp/zashboard.zip /tmp/zashboard_extract
           find zwrt/files/etc/prism/ui -type f \( \
             -iname '*.woff2' -o -iname '*.woff' -o -iname '*.ttf' -o -iname '*.otf' \
           \) -delete 2>/dev/null || true
           test -f zwrt/files/etc/prism/ui/index.html
-          cat > zwrt/files/etc/prism/ui/config.js << 'EOF'
-          window.__METACUBEXD_CONFIG__ = {
-            defaultBackendURL: window.location.origin,
-            githubToken: '',
-          }
-          EOF
-          test -s zwrt/files/etc/prism/ui/config.js
-          PRISM_API_JS="zwrt/package/fxfall/luci-app-prism/htdocs/luci-static/resources/prism/api.js"
-          if [ -f "${PRISM_API_JS}" ]; then
-            sed -i "s|'/ui/' + query|'/ui/#/' + query|" "${PRISM_API_JS}"
-          fi
 
-          # 3. Pre-bundle slim GeoIP + GeoSite with SHA-256 verification (keeps domestic domains on NPU hardware direct path)
-          for item in "geoip-lite.metadb:geoip.metadb" "geosite-lite.dat:GeoSite.dat"; do
-            src="${item%%:*}"
-            dst="${item##*:}"
-            curl -fsSL --retry 3 --retry-delay 3 "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/${src}" \
-              -o "zwrt/files/etc/prism/geodata/${dst}"
-            expected_sha=$(curl -fsSL --retry 3 --retry-delay 3 "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/${src}.sha256sum" | awk '{print $1}')
-            printf '%s\n' "${expected_sha}" | grep -Eq '^[0-9a-f]{64}$'
-            echo "${expected_sha}  zwrt/files/etc/prism/geodata/${dst}" | sha256sum -c -
-            test -s "zwrt/files/etc/prism/geodata/${dst}"
+          # 3. Pre-bundle sing-box native .srs rule-sets with git blob SHA verification
+          for item in "SagerNet/sing-geoip:geoip-cn.srs" "SagerNet/sing-geosite:geosite-cn.srs"; do
+            repo="${item%%:*}"
+            fname="${item##*:}"
+            meta_json=$(curl -fsSL --retry 3 --retry-delay 3 -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              "https://api.github.com/repos/${repo}/contents/${fname}?ref=rule-set")
+            read -r dl_url expected_sha < <(printf '%s' "${meta_json}" | python3 -c '
+            import json, sys
+            d = json.load(sys.stdin)
+            print(d["download_url"], d["sha"])
+            ')
+            printf '%s\n' "${expected_sha}" | grep -Eq '^[0-9a-f]{40}$'
+            curl -fsSL --retry 3 --retry-delay 3 "${dl_url}" -o "zwrt/files/etc/prism/geodata/${fname}"
+            actual_sha=$(git hash-object "zwrt/files/etc/prism/geodata/${fname}")
+            test "${actual_sha}" = "${expected_sha}"
+            fsize=$(wc -c < "zwrt/files/etc/prism/geodata/${fname}")
+            test "${fsize}" -gt 1024
           done
 
-          ls -lh zwrt/files/etc/prism/core/mihomo zwrt/files/etc/prism/geodata/
+          ls -lh zwrt/files/etc/prism/core/sing-box zwrt/files/etc/prism/geodata/
           du -sh zwrt/files/etc/prism/ui/
 
       - name: Download sources
@@ -271,8 +297,8 @@ jobs:
 
             - **上游源码**：`fxfall/ZWRT@${{ steps.zwrt.outputs.branch }}` (`${{ steps.zwrt.outputs.rev }}` / `${{ steps.zwrt.outputs.sha }}`)
             - **配置文件**：`${{ inputs.config_file || 'configs/g7615av5.config' }}`
-            - **离线 Prism 核心**：`mihomo-zte` (`${{ steps.prism.outputs.mihomo_tag }}`) + 精简版 `MetaCubeXD` + `geoip-lite` / `geosite-lite`（均已通过 SHA-256 完整性校验）
-            - **已装插件**：`Prism`、`ZTE SQM`、`ZTE Ops`、`fwupdate`、`ttyd`、`WOL`、`FileManager`、`htop`、`iperf3`、`Argon` 主题
+            - **离线 Prism 核心**：`trouvai11e/sing-box-zte` (`${{ steps.prism.outputs.singbox_tag }}`，无 UPX 精简版) + 精简版 `Zashboard` (`${{ steps.prism.outputs.zashboard_tag }}`) + `geoip-cn.srs` / `geosite-cn.srs`（均已通过 SHA-256 / Git Blob SHA 完整性校验）
+            - **已装插件**：`Prism`、`ZTE SQM`、`ZTE Ops`、`fwupdate`、`ttyd`、`WOL`、`FileManager`、`htop`、`iperf3`、`unzip`、`Argon` 主题
             - **默认参数**（仅首次持久化刷机生效，保留配置升级不覆盖用户修改，且不影响 `initramfs` 内存刷机 `192.168.1.1`）：
               - 管理后台：`http://192.168.10.1`（`root` / 初始无密码，主机名 `Trouvai11e`，默认 `Argon` 主题）
               - 网口分工：`2.5G 口 (lan1)` = DHCP WAN（接上级主路由/光猫），`LAN2~LAN4` = LAN（PC 有线直连）
