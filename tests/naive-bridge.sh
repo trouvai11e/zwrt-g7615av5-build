@@ -153,20 +153,11 @@ elif [[ -n $SINGBOX_BIN ]]; then
 	echo "PASS bridged sing-box check"
 fi
 
-# 5. Start real naive binary on generated single-entry bridge config and verify it stays up.
+# 5. Verify the real process accepts SOCKS5 greetings on every bridge listener.
 check_naive_starts() {
-	local cfg_file=$1
 	[[ -n $NAIVE_BIN ]] || return 0
-	run_arm64 "$NAIVE_BIN" "$cfg_file" > "$tmp/naive.log" 2>&1 &
-	local pid=$!
-	sleep 1
-	if ! kill -0 "$pid" 2>/dev/null; then
-		echo "ERROR: naive exited prematurely for $cfg_file:" >&2
-		cat "$tmp/naive.log" >&2
-		exit 1
-	fi
-	kill "$pid" 2>/dev/null || true
-	wait "$pid" 2>/dev/null || true
+	python3 "$repo_root/scripts/smoke-test-naive.py" --qemu "$QEMU_BIN" \
+		--timeout 20 --bridge-config "$1" "$NAIVE_BIN"
 }
 check_naive_starts "$tmp/bridge/0.json"
 [[ -z $NAIVE_BIN ]] || echo "PASS real naive started cleanly on single-entry bridge config"

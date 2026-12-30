@@ -35,11 +35,16 @@
 │   └── g7615av5.config              # G7615AV5 机型与精简插件配置（预留可选包注释）
 ├── scripts/
 │   ├── bundle-prism.sh              # 下载并校验核心、面板、规则和备用客户端
-│   └── patch-prism-naive-bridge.py  # 为上游 Prism 注入原生 naive 出站自动桥接
+│   ├── check-naive-isa.py           # 校验 NaiveProxy 无无条件 AES/CRC32 指令（防 SIGILL）
+│   ├── patch-prism-naive-bridge.py  # 为上游 Prism 注入原生 naive 出站自动桥接
+│   └── smoke-test-naive.py          # 核对连接归属并逐端口验证 SOCKS5 握手（Linux 使用 /proc，其他系统需 lsof）
 ├── examples/anytls-naive.json       # 主备出站与手动选择器示例
 ├── tests/
 │   ├── naive-backup.sh              # 校验 naive-backup 服务头与重载清理
+│   ├── naive-bridge-patch.sh        # 校验桥接实例均转发 procd stdout/stderr 日志
 │   ├── naive-bridge.sh              # 校验原生 naive 出站自动桥接
+│   ├── naive-isa.sh                 # 校验 check-naive-isa.py 拒绝非法 AES/CRC32 样本
+│   ├── naive-smoke.sh               # 校验 smoke-test-naive.py 握手、端口占用与回收
 │   └── upgrade.sh                   # 模拟保留配置升级
 ├── files/
 │   ├── lib/upgrade/keep.d/naive-backup
@@ -100,7 +105,7 @@
 
 ### AnyTLS 主用，NaiveProxy 手动备用（及原生 `type: "naive"` 自动桥接）
 
-固件内置官方 OpenWrt Cortex-A53 静态 `/usr/bin/naive` 客户端，提供两种使用方式：
+固件内置官方 OpenWrt `aarch64_generic` 静态 `/usr/bin/naive` 客户端（因 `ZX279133` 无 ARMv8 `FEAT_AES` 扩展，不能使用 Clang `-mcpu=cortex-a53` 编译的 `cortex-a53` 变体），提供两种使用方式：
 
 - **自动桥接（订阅/JSON 中直接包含 `type: "naive"`）**：当 `sing-box` 核心未编译 `with_naive_outbound` 时，Prism 会在校验和启动阶段自动调用 `naive-bridge.uc`，将原生 `type: "naive"` 出站桥接为本机 `127.0.0.1:10810+` 的 `socks` 出站，并由 procd 托管对应的 `/usr/bin/naive` 进程（最多 4 组、50 端口），不会再报 `naive outbound is not included in this build`；上游域名也会自动加入 `fakeip_filter` 直连解析，避免开启 `local_dns_hijack` 时回环。
 - **独立凭据模式（`/etc/config/naive_backup`）**：服务默认启用，未填上游时不监听端口。凭据只在路由器填写，和 sing-box 的 JSON 分开保存：

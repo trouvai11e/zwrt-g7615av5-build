@@ -134,6 +134,9 @@ jobs:
         run: |
           bash tests/upgrade.sh
           bash tests/naive-backup.sh
+          bash tests/naive-isa.sh
+          bash tests/naive-smoke.sh
+          bash tests/naive-bridge-patch.sh
           bash scripts/bundle-prism.sh zwrt
 
       - name: Check ARM64 binaries and manual selector profile
@@ -141,6 +144,37 @@ jobs:
           sh -n zwrt/package/fxfall/luci-app-prism/root/usr/libexec/prism/prism-ctl
           sh -n zwrt/package/fxfall/luci-app-prism/root/etc/init.d/prism
           qemu-aarch64 zwrt/files/usr/bin/naive --version
+          # QEMU's default and cortex-a53 models emulate ARMv8 AES/CRC32, so this verifies
+          # startup and SOCKS5 handshake only. Hardware ISA compatibility on ZX279133 is
+          # enforced statically by scripts/check-naive-isa.py and tests/naive-isa.sh.
+          PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke-test-naive.py --qemu qemu-aarch64 --timeout 20 zwrt/files/usr/bin/naive
+          # Negative check: an occupied port must fail instead of returning a false pass.
+          PYTHONDONTWRITEBYTECODE=1 python3 - <<'PY'
+          import socket, subprocess, sys
+          with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as holder:
+              holder.bind(("127.0.0.1", 0))
+              holder.listen(4)
+              busy_port = holder.getsockname()[1]
+              res = subprocess.run(
+                  [
+                      sys.executable,
+                      "scripts/smoke-test-naive.py",
+                      "--qemu",
+                      "qemu-aarch64",
+                      "--port",
+                      str(busy_port),
+                      "--timeout",
+                      "15",
+                      "zwrt/files/usr/bin/naive",
+                  ],
+                  text=True,
+                  capture_output=True,
+              )
+          if res.returncode == 0:
+              print("ERROR: smoke-test-naive.py unexpectedly passed with occupied port", file=sys.stderr)
+              sys.exit(1)
+          print(f"PASS: occupied-port negative test rejected (rc={res.returncode})")
+          PY
           qemu-aarch64 zwrt/files/etc/prism/core/sing-box check -c examples/anytls-naive.json
 
       - name: Download sources
@@ -221,7 +255,7 @@ jobs:
             - **上游源码**：`fxfall/ZWRT@${{ steps.zwrt.outputs.branch }}` (`${{ steps.zwrt.outputs.rev }}` / `${{ steps.zwrt.outputs.sha }}`)
             - **配置文件**：`${{ inputs.config_file || 'configs/g7615av5.config' }}`
             - **离线 Prism 核心**：`trouvai11e/sing-box-zte` (`${{ steps.prism.outputs.singbox_tag }}`，无 UPX 精简版) + 精简版 `MetaCubeXD` (`${{ steps.prism.outputs.metacubexd_tag }}`) + `geoip-cn.srs` / `geosite-cn.srs`（均已通过 SHA-256 / Git Blob SHA 完整性校验）
-            - **备用出口**：`klzgrad/naiveproxy` (${{ steps.prism.outputs.naive_tag }}，OpenWrt A53 静态版)。填好 HTTPS 上游后自动启动，仅监听本机 SOCKS5 端口 10808。可在 MetaCubeXD 手动切换。
+            - **备用出口**：`klzgrad/naiveproxy` (${{ steps.prism.outputs.naive_tag }}，OpenWrt aarch64_generic 静态版)。填好 HTTPS 上游后自动启动，仅监听本机 SOCKS5 端口 10808。可在 MetaCubeXD 手动切换。
             - **已装插件**：`Prism`、`ZTE SQM`、`ZTE Ops`、`fwupdate`、`ttyd`、`WOL`、`FileManager`、`htop`、`iperf3`、`Argon` 主题
             - **默认参数**（仅首次持久化刷机生效，保留配置升级不覆盖用户修改，且不影响 `initramfs` 内存刷机 `192.168.1.1`）：
               - 管理后台：`http://192.168.10.1`（`root` / 初始无密码，主机名 `Trouvai11e`，默认 `Argon` 主题）
