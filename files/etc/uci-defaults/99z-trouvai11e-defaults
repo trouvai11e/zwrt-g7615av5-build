@@ -91,11 +91,11 @@ if [ -d /www/luci-static/argon ] && [ -f /etc/config/luci ]; then
 	uci commit luci
 fi
 
-# 5. Prism defaults (disabled until user imports sing-box JSON profile; pre-bundled core, UI & .srs rule-sets)
+# 5. Prism starts disabled. Import a sing-box JSON profile and enable it in LuCI.
 if [ -f /etc/config/prism ]; then
 	uci set prism.config.enabled='0'
 	uci set prism.config.core_type='singbox'
-	uci set prism.config.ui_type='zashboard'
+	uci set prism.config.ui_type='metacubexd'
 	uci set prism.config.singbox_github_repo='trouvai11e/sing-box-zte'
 	uci set prism.config.ipv6='0'
 	uci set prism.config.bypass_quic='1'

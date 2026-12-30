@@ -128,7 +128,7 @@
    - 此时插在 `LAN2~LAN4` 的 PC 和连上 Wi-Fi 的手机都无需任何额外配置，自动走中兴 NPU + BTTL SEC 硬件加速分流。
 
 > [!TIP]
-> - **不要在 Zashboard 面板内点击「更新内核」**：固件预置的 `sing-box-zte` 是专为中兴 ZX279133 BTTL SEC 硬件加解密优化的定制无 UPX 精简版，点面板覆盖更新会替换成无硬件加速的普通版或导致失败。升级请使用 **服务 → Prism** 内的在线核心更新（已默认指向 `trouvai11e/sing-box-zte`）或重编固件。
+> - 在 MetaCubeXD 的「代理」页切换节点。请从 **服务 → Prism → 运行诊断** 更新 `trouvai11e/sing-box-zte`。NaiveProxy 备用服务默认启用，需先在路由器配置 HTTPS 上游。详见[主备配置说明](https://github.com/trouvai11e/zwrt-g7615av5-build#anytls-主用naiveproxy-手动备用)。
 > - **若需使用机场 Clash YAML 订阅**：可在 `服务 → Prism → 基本设置` 中将转发引擎切换回 `mihomo`，按需下载对应核心。
 
 ---
