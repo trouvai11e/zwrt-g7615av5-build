@@ -45,9 +45,12 @@ gzip -dc "$tmp/core.gz" > "$prism/core/sing-box"
 chmod 755 "$prism/core/sing-box"
 file "$prism/core/sing-box" | grep -q 'ARM aarch64'
 
-fetch_release klzgrad/naiveproxy 'naiveproxy-VERSION-openwrt-aarch64_cortex-a53-static.tar.xz' "$tmp/naive.tar.xz" naive
+# ZX279133 Cortex-A53 lacks ARMv8 FEAT_AES and CRC32 extensions.
+# Clang -mcpu=cortex-a53 emits unconditional AES/CRC32C instructions (SIGILL / exit 132),
+# so we must bundle openwrt-aarch64_generic-static (baseline ARMv8-A with runtime HWCAP dispatch).
+fetch_release klzgrad/naiveproxy 'naiveproxy-VERSION-openwrt-aarch64_generic-static.tar.xz' "$tmp/naive.tar.xz" naive
 for item in naive LICENSE; do
-    tar -xJOf "$tmp/naive.tar.xz" --wildcards "naiveproxy-*-openwrt-aarch64_cortex-a53-static/$item" > "$tmp/$item"
+    tar -xJOf "$tmp/naive.tar.xz" --wildcards "naiveproxy-*-openwrt-aarch64_generic-static/$item" > "$tmp/$item"
     test -s "$tmp/$item"
 done
 file "$tmp/naive" | grep -q 'ARM aarch64'
@@ -56,6 +59,7 @@ if grep -Eq 'INTERP|NEEDED' "$tmp/elf"; then
     echo "NaiveProxy requires a dynamic loader or shared libraries" >&2
     exit 1
 fi
+PYTHONDONTWRITEBYTECODE=1 python3 "$(dirname "$0")/check-naive-isa.py" "$tmp/naive"
 install -m755 "$tmp/naive" "$files/usr/bin/naive"
 install -m644 "$tmp/LICENSE" "$files/usr/share/naive-backup/LICENSE"
 chmod 600 "$files/etc/config/naive_backup"

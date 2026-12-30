@@ -105,6 +105,8 @@ INIT_NAIVE_START_BLOCK = """\t# PRISM_NAIVE_BRIDGE_PATCHED
 \t\t\tprocd_set_param command /usr/bin/naive "$_nb_cfg"
 \t\t\tprocd_set_param file "$_nb_cfg"
 \t\t\tprocd_set_param respawn 3600 5 5
+\t\t\tprocd_set_param stdout 1
+\t\t\tprocd_set_param stderr 1
 \t\t\tprocd_close_instance
 \t\tdone
 \telif [ "$core_type" != "singbox" ]; then

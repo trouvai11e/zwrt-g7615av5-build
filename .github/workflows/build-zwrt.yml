@@ -141,6 +141,21 @@ jobs:
           sh -n zwrt/package/fxfall/luci-app-prism/root/usr/libexec/prism/prism-ctl
           sh -n zwrt/package/fxfall/luci-app-prism/root/etc/init.d/prism
           qemu-aarch64 zwrt/files/usr/bin/naive --version
+          naive_tmp=$(mktemp -d)
+          trap 'rm -rf "$naive_tmp"' EXIT
+          printf '{"listen":"socks://127.0.0.1:18080","proxy":"https://127.0.0.1:443"}\n' > "$naive_tmp/naive.json"
+          qemu-aarch64 zwrt/files/usr/bin/naive "$naive_tmp/naive.json" > "$naive_tmp/naive.log" 2>&1 &
+          naive_pid=$!
+          sleep 1
+          if ! kill -0 "$naive_pid" 2>/dev/null; then
+            echo "ERROR: naive exited prematurely during startup smoke test:" >&2
+            cat "$naive_tmp/naive.log" >&2
+            exit 1
+          fi
+          kill "$naive_pid" 2>/dev/null || true
+          wait "$naive_pid" 2>/dev/null || true
+          rm -rf "$naive_tmp"
+          trap - EXIT
           qemu-aarch64 zwrt/files/etc/prism/core/sing-box check -c examples/anytls-naive.json
 
       - name: Download sources
@@ -221,7 +236,7 @@ jobs:
             - **上游源码**：`fxfall/ZWRT@${{ steps.zwrt.outputs.branch }}` (`${{ steps.zwrt.outputs.rev }}` / `${{ steps.zwrt.outputs.sha }}`)
             - **配置文件**：`${{ inputs.config_file || 'configs/g7615av5.config' }}`
             - **离线 Prism 核心**：`trouvai11e/sing-box-zte` (`${{ steps.prism.outputs.singbox_tag }}`，无 UPX 精简版) + 精简版 `MetaCubeXD` (`${{ steps.prism.outputs.metacubexd_tag }}`) + `geoip-cn.srs` / `geosite-cn.srs`（均已通过 SHA-256 / Git Blob SHA 完整性校验）
-            - **备用出口**：`klzgrad/naiveproxy` (${{ steps.prism.outputs.naive_tag }}，OpenWrt A53 静态版)。填好 HTTPS 上游后自动启动，仅监听本机 SOCKS5 端口 10808。可在 MetaCubeXD 手动切换。
+            - **备用出口**：`klzgrad/naiveproxy` (${{ steps.prism.outputs.naive_tag }}，OpenWrt aarch64_generic 静态版)。填好 HTTPS 上游后自动启动，仅监听本机 SOCKS5 端口 10808。可在 MetaCubeXD 手动切换。
             - **已装插件**：`Prism`、`ZTE SQM`、`ZTE Ops`、`fwupdate`、`ttyd`、`WOL`、`FileManager`、`htop`、`iperf3`、`Argon` 主题
             - **默认参数**（仅首次持久化刷机生效，保留配置升级不覆盖用户修改，且不影响 `initramfs` 内存刷机 `192.168.1.1`）：
               - 管理后台：`http://192.168.10.1`（`root` / 初始无密码，主机名 `Trouvai11e`，默认 `Argon` 主题）

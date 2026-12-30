@@ -68,7 +68,7 @@
 6. **Prism 离线核心来源与架构校验**
    - 工作流预打包的 `sing-box` 核心**必须**来自自维护仓库 `trouvai11e/sing-box-zte`（支持中兴 BTTL SEC 硬件加解密与 NPU TUN v2，无 UPX 精简版），且必须通过 SHA-256 校验与 `file ... | grep -q 'ARM aarch64'` 验证架构正确。
    - 不要替换为上游普通 `SagerNet/sing-box`，否则会丧失 BTTL SEC 硬件加解密与 NPU TUN v2 加速。
-   - `scripts/bundle-prism.sh` 校验 MetaCubeXD 和 `klzgrad/naiveproxy` 官方 OpenWrt A53 静态包。备用服务默认启用，仅在配置 HTTPS 上游后监听 `127.0.0.1:10808`。仓库内的 `naive_backup` 必须留空上游。
+   - `scripts/bundle-prism.sh` 校验 MetaCubeXD 和 `klzgrad/naiveproxy` 官方 OpenWrt aarch64_generic 静态包（严禁改回 `aarch64_cortex-a53-static`：`ZX279133` 无 ARMv8 `FEAT_AES`，Clang `-mcpu=cortex-a53` 会触发 `SIGILL`）。备用服务默认启用，仅在配置 HTTPS 上游后监听 `127.0.0.1:10808`。仓库内的 `naive_backup` 必须留空上游。
    - 保留配置升级只替换默认托管的 sing-box。保留用户 JSON、订阅、启用状态和自定义路径。
 
 7. **CI 下载缓存防误删与行尾规范**
@@ -107,10 +107,11 @@ grep -q "repo='trouvai11e/zwrt-g7615av5-build'" files/etc/uci-defaults/99z-trouv
 grep -q "singbox_github_repo='trouvai11e/sing-box-zte'" files/etc/uci-defaults/99z-trouvai11e-defaults
 grep -q "ui_type='metacubexd'" files/etc/uci-defaults/99z-trouvai11e-defaults
 grep -qx "[[:space:]]*option proxy ''" files/etc/config/naive_backup
+grep -q 'openwrt-aarch64_generic-static' scripts/bundle-prism.sh
 sh -n files/etc/uci-defaults/99z-prism-core
 sh -n files/etc/init.d/naive-backup
 bash -n scripts/bundle-prism.sh
-python3 -m py_compile scripts/patch-prism-naive-bridge.py
+PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile scripts/patch-prism-naive-bridge.py scripts/check-naive-isa.py
 bash tests/upgrade.sh
 bash tests/naive-backup.sh
 ```

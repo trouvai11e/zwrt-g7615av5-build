@@ -86,6 +86,8 @@ assert cfg == {"listen": "socks://127.0.0.1:10808", "proxy": "https://user:s3cr3
 PY
 grep -qx "command /usr/bin/naive $run_cfg" "$root/procd.log"
 grep -qx "file $run_cfg" "$root/procd.log"
+grep -qx "stdout 1" "$root/procd.log"
+grep -qx "stderr 1" "$root/procd.log"
 test ! -e "${run_cfg}.tmp."*
 
 # 4. Reload with enabled=0 clears credential file without invoking service_stopped.
