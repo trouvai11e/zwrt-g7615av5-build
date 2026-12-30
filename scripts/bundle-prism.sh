@@ -87,3 +87,7 @@ done
 diag="$root/package/fxfall/luci-app-prism/htdocs/luci-static/resources/view/prism/diag.js"
 sed -i 's|v62p7w24s9-pixel/sing-box-zte|trouvai11e/sing-box-zte|g' "$diag"
 grep -Fq "'trouvai11e/sing-box-zte'" "$diag"
+
+# Patch upstream Prism to auto-bridge native sing-box "type": "naive" outbounds
+# to local /usr/bin/naive SOCKS5 listeners when the core lacks with_naive_outbound.
+python3 "$(dirname "$0")/patch-prism-naive-bridge.py" "$root"

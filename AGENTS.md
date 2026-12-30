@@ -110,7 +110,9 @@ grep -qx "[[:space:]]*option proxy ''" files/etc/config/naive_backup
 sh -n files/etc/uci-defaults/99z-prism-core
 sh -n files/etc/init.d/naive-backup
 bash -n scripts/bundle-prism.sh
+python3 -m py_compile scripts/patch-prism-naive-bridge.py
 bash tests/upgrade.sh
+bash tests/naive-backup.sh
 ```
 
 ### 上游一致性核对（修改软件包或 CI 失败时使用）

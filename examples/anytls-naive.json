@@ -22,10 +22,17 @@
       "server_port": 10808,
       "version": "5",
       "network": "tcp"
+    },
+    {
+      "type": "direct",
+      "tag": "direct"
     }
   ],
   "route": {
-    "rules": [{ "network": "udp", "action": "route", "outbound": "AnyTLS" }],
+    "rules": [
+      { "domain_suffix": ["cn", "china"], "action": "route", "outbound": "direct" },
+      { "network": "udp", "action": "route", "outbound": "AnyTLS" }
+    ],
     "final": "PROXY"
   }
 }

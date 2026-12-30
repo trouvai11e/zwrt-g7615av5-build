@@ -33,11 +33,18 @@
 │   └── build-zwrt.yml               # GitHub Actions 手动一键云编译 + 发布 Release
 ├── configs/
 │   └── g7615av5.config              # G7615AV5 机型与精简插件配置（预留可选包注释）
-├── scripts/bundle-prism.sh          # 下载并校验核心、面板、规则和备用客户端
+├── scripts/
+│   ├── bundle-prism.sh              # 下载并校验核心、面板、规则和备用客户端
+│   └── patch-prism-naive-bridge.py  # 为上游 Prism 注入原生 naive 出站自动桥接
 ├── examples/anytls-naive.json       # 主备出站与手动选择器示例
-├── tests/upgrade.sh                 # 模拟保留配置升级
+├── tests/
+│   ├── naive-backup.sh              # 校验 naive-backup 服务头与重载清理
+│   ├── naive-bridge.sh              # 校验原生 naive 出站自动桥接
+│   └── upgrade.sh                   # 模拟保留配置升级
 ├── files/
 │   ├── lib/upgrade/keep.d/naive-backup
+│   ├── usr/libexec/prism/
+│   │   └── naive-bridge.uc          # 自动将原生 naive 出站桥接到本机 /usr/bin/naive
 │   └── etc/
 │       ├── config/naive_backup           # 空白的本地上游配置
 │       ├── init.d/naive-backup           # procd 管理的 NaiveProxy 客户端
@@ -91,9 +98,12 @@
 
 从 Prism 打开 MetaCubeXD，默认地址为 `http://192.168.10.1:9090/ui/`。请设置控制密钥，只允许可信局域网访问。若面板打不开，在「路由与地理库」检查「启用配置参数覆写」，也可以运行 `uci -q get prism.config.override_enable`。值为 `1` 或未设置时由 Prism 生成控制接口。值为 `0` 时检查原 JSON 的 `experimental.clash_api.external_controller`、`secret` 和 `external_ui`，内置面板位于 `/etc/prism/ui`。升级不会改写原 JSON。
 
-### AnyTLS 主用，NaiveProxy 手动备用
+### AnyTLS 主用，NaiveProxy 手动备用（及原生 `type: "naive"` 自动桥接）
 
-固件内置官方 OpenWrt Cortex-A53 静态客户端。服务默认启用，未填上游时不监听端口。凭据只在路由器填写，和 sing-box 的 JSON 分开保存。
+固件内置官方 OpenWrt Cortex-A53 静态 `/usr/bin/naive` 客户端，提供两种使用方式：
+
+- **自动桥接（订阅/JSON 中直接包含 `type: "naive"`）**：当 `sing-box` 核心未编译 `with_naive_outbound` 时，Prism 会在校验和启动阶段自动调用 `naive-bridge.uc`，将原生 `type: "naive"` 出站桥接为本机 `127.0.0.1:10810+` 的 `socks` 出站，并由 procd 托管对应的 `/usr/bin/naive` 进程（最多 4 组、50 端口），不会再报 `naive outbound is not included in this build`；上游域名也会自动加入 `fakeip_filter` 直连解析，避免开启 `local_dns_hijack` 时回环。
+- **独立凭据模式（`/etc/config/naive_backup`）**：服务默认启用，未填上游时不监听端口。凭据只在路由器填写，和 sing-box 的 JSON 分开保存：
 
 1. SSH 登录路由器，使用 `vi /etc/config/naive_backup` 编辑下列配置。把示例地址换成你的 NaiveProxy HTTPS 服务端，用户名和密码中的特殊字符须做 URL 百分号编码。不要把真实地址写进仓库或命令历史。
 
@@ -103,7 +113,7 @@
        option proxy 'https://USER:PASSWORD@naive.example.invalid:443'
    ```
 
-2. 在路由器执行以下命令，确认仅监听 `127.0.0.1:10808`。以后开机自动启动。要停用，可把 `enabled` 设为 `0` 并重启该服务。
+2. 在路由器执行以下命令，确认仅监听 `127.0.0.1:10808`。以后开机自动启动。要停用，可把 `enabled` 设为 `0` 并重启或重载该服务（会同时清理 `/var/run/naive-backup.json`）。
 
    ```sh
    chmod 600 /etc/config/naive_backup
@@ -112,12 +122,12 @@
    netstat -lnt | grep ':10808'
    ```
 
-3. 参考 [JSON 示例](examples/anytls-naive.json)，复用已有 AnyTLS 出站，把本机 `socks` 出站加入现有 `selector`，默认选 AnyTLS。没有选择器时，添加示例中的 `PROXY`，让需要代理的 TCP 规则指向它。标签必须与现有配置一致。示例中的域名和密码都是占位符，请勿直接覆盖现有配置。使用自动订阅时请在订阅源同步这些改动。
+3. 参考 [JSON 示例](examples/anytls-naive.json)，复用已有 AnyTLS 出站，把本机 `socks` 出站加入现有 `selector`，默认选 AnyTLS。没有选择器时，添加示例中的 `PROXY`，让需要代理的 TCP 规则指向它。标签必须与现有配置一致。示例中的域名和密码都是占位符，请勿直接覆盖现有配置。合并规则时，请将已有的国内直连规则（如 `geosite-cn` / `geoip-cn` / `domain_suffix: ["cn", "china"]`）保持在 `network: "udp"` 规则之前。使用自动订阅时请在订阅源同步这些改动。
 4. 在 Prism 校验并应用配置。打开 MetaCubeXD 的「代理 → PROXY」，点选 NaiveProxy，恢复时点回 AnyTLS。示例保留已有连接，切换后请用新连接测试。
 
-备用链路为 `sing-box → SOCKS5 127.0.0.1:10808 → NaiveProxy → HTTPS 服务端`，不依赖 AnyTLS。当前精简内核不支持原生 `type: "naive"`。本机服务离线时 `socks` 出站仍能通过配置检查，但选中后无法转发。请确保备用服务器的域名解析和连接不依赖主线路。
+备用链路为 `sing-box → SOCKS5 127.0.0.1:10808 → NaiveProxy → HTTPS 服务端`，不依赖 AnyTLS。本机服务离线时 `socks` 出站仍能通过配置检查，但选中后无法转发。请确保备用服务器的域名解析和连接不依赖主线路。
 
-本机 SOCKS 备用出口只处理 TCP。示例在规则模式下把 UDP 留在 AnyTLS，合并时保留已有直连和 DNS 规则。主线路故障时，依赖该线路的 UDP 仍会中断。全局代理模式可能优先匹配选择器。需要回退时切回 AnyTLS 并恢复备份的 JSON。
+本机 SOCKS 备用出口只处理 TCP。示例在规则模式下将 `.cn`/`.china` 走直连、其余 UDP 留在 AnyTLS，合并时保留已有直连和 DNS 规则。主线路故障时，依赖该线路的 UDP 仍会中断。全局代理模式可能优先匹配选择器。需要回退时切回 AnyTLS 并恢复备份的 JSON。
 
 ---
 

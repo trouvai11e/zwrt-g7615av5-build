@@ -133,10 +133,13 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           bash tests/upgrade.sh
+          bash tests/naive-backup.sh
           bash scripts/bundle-prism.sh zwrt
 
       - name: Check ARM64 binaries and manual selector profile
         run: |
+          sh -n zwrt/package/fxfall/luci-app-prism/root/usr/libexec/prism/prism-ctl
+          sh -n zwrt/package/fxfall/luci-app-prism/root/etc/init.d/prism
           qemu-aarch64 zwrt/files/usr/bin/naive --version
           qemu-aarch64 zwrt/files/etc/prism/core/sing-box check -c examples/anytls-naive.json
 
@@ -159,6 +162,19 @@ jobs:
           if [ "${ENABLE_CCACHE}" = "true" ]; then
             echo "===== ccache 命中率统计 ====="
             CCACHE_DIR="$PWD/.ccache" ccache -s || true
+          fi
+
+      - name: Verify native naive outbound bridge
+        run: |
+          if [ -x zwrt/staging_dir/host/bin/ucode ]; then
+            UCODE_BIN=zwrt/staging_dir/host/bin/ucode \
+            PRISM_JSON_UC=zwrt/package/fxfall/luci-app-prism/root/usr/libexec/prism/prism-json.uc \
+            SINGBOX_BIN=zwrt/files/etc/prism/core/sing-box \
+            NAIVE_BIN=zwrt/files/usr/bin/naive \
+            QEMU_BIN=qemu-aarch64 \
+            bash tests/naive-bridge.sh
+          else
+            echo "host ucode not found; skipping post-build naive-bridge check"
           fi
 
       - name: Collect & verify artifacts
