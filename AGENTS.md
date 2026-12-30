@@ -111,9 +111,12 @@ grep -q 'openwrt-aarch64_generic-static' scripts/bundle-prism.sh
 sh -n files/etc/uci-defaults/99z-prism-core
 sh -n files/etc/init.d/naive-backup
 bash -n scripts/bundle-prism.sh
-PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile scripts/patch-prism-naive-bridge.py scripts/check-naive-isa.py
+PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile scripts/patch-prism-naive-bridge.py scripts/check-naive-isa.py scripts/smoke-test-naive.py
 bash tests/upgrade.sh
 bash tests/naive-backup.sh
+bash tests/naive-isa.sh
+bash tests/naive-smoke.sh
+bash tests/naive-bridge-patch.sh
 ```
 
 ### 上游一致性核对（修改软件包或 CI 失败时使用）
