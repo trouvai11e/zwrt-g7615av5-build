@@ -6,7 +6,10 @@ ZX279133 ARMv8 extension compatibility is enforced statically by check-naive-isa
 """
 
 import argparse
+import contextlib
 import json
+import os
+import re
 import signal
 import socket
 import subprocess
@@ -16,10 +19,70 @@ import time
 from pathlib import Path
 
 
-def alloc_free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+def free_ports(count: int) -> list[int]:
+    # Hold the reservations together so the kernel assigns distinct ports.
+    ports = []
+    with contextlib.ExitStack() as reservations:
+        for _ in range(count):
+            sock = reservations.enter_context(socket.socket())
+            sock.bind(("127.0.0.1", 0))
+            ports.append(sock.getsockname()[1])
+    return ports
+
+
+def prepare_config(args: argparse.Namespace) -> tuple[dict, list[int]]:
+    if not args.bridge_config:
+        port = args.port or free_ports(1)[0]
+        return {"listen": f"socks://127.0.0.1:{port}", "proxy": args.proxy, "log": ""}, [port]
+
+    # Keep the generated listener/proxy mapping and all other bridge options.
+    cfg = json.loads(args.bridge_config.read_text(encoding="utf-8"))
+    listen = cfg.get("listen") if isinstance(cfg, dict) else None
+    many = isinstance(listen, list)
+    endpoints = listen if many else [listen]
+    if not endpoints or not all(
+        isinstance(addr, str) and re.fullmatch(r"socks://127\.0\.0\.1:[0-9]+", addr)
+        for addr in endpoints
+    ):
+        raise ValueError("expected loopback SOCKS5 listeners in bridge config")
+    ports = free_ports(len(endpoints))
+    urls = [f"socks://127.0.0.1:{port}" for port in ports]
+    cfg["listen"] = urls if many else urls[0]
+    return cfg, ports
+
+
+def owns_connection(pid: int, sock: socket.socket) -> bool:
+    server_port = sock.getpeername()[1]
+    client_port = sock.getsockname()[1]
+    if sys.platform != "linux":
+        result = subprocess.run(
+            ["lsof", "-nP", "-a", "-p", str(pid), "-iTCP", "-sTCP:ESTABLISHED", "-Fn"],
+            capture_output=True, text=True, timeout=2,
+        )
+        peer = f"n127.0.0.1:{server_port}->127.0.0.1:{client_port}"
+        return peer in result.stdout.splitlines()
+
+    # Linux /proc/net/tcp is namespace-wide. Match the server end of this exact
+    # connection to an open descriptor of the native process or QEMU user process.
+    loopback = int.from_bytes(socket.inet_aton("127.0.0.1"), sys.byteorder)
+    server = f"{loopback:08X}:{server_port:04X}"
+    client = f"{loopback:08X}:{client_port:04X}"
+    with open("/proc/net/tcp", encoding="ascii") as table:
+        for line in table:
+            fields = line.split()
+            if fields[1:4] != [server, client, "01"]:  # ESTABLISHED
+                continue
+            inode = fields[9]
+            if inode == "0":  # The connection is still in the accept queue.
+                return False
+            for fd in Path(f"/proc/{pid}/fd").iterdir():
+                try:
+                    if os.readlink(fd) == f"socket:[{inode}]":
+                        return True
+                except FileNotFoundError:
+                    continue  # A descriptor closed during enumeration.
+            return False
+    return False
 
 
 def stop_process(proc: subprocess.Popen[bytes] | None) -> None:
@@ -53,19 +116,65 @@ def recv_exact(sock: socket.socket, count: int) -> bytes:
     return bytes(buf)
 
 
+def check_listener(proc: subprocess.Popen[bytes], port: int, deadline: float) -> None:
+    last_err = "no connection"
+    while time.monotonic() < deadline:
+        rc = proc.poll()
+        if rc is not None:
+            raise RuntimeError(f"naive exited with code {rc} before handshake on port {port}")
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.5) as sock:
+                # connect() can succeed before accept(). Wait for ownership on
+                # the same connection before sending anything to the responder.
+                while True:
+                    rc = proc.poll()
+                    if rc is not None:
+                        raise RuntimeError(f"naive exited with code {rc} before accepting port {port}")
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError(f"timed out verifying connection ownership on port {port}")
+                    if owns_connection(proc.pid, sock):
+                        break
+                    time.sleep(0.02)
+                sock.settimeout(min(0.5, max(0.01, deadline - time.monotonic())))
+                sock.sendall(b"\x05\x01\x00")
+                reply = recv_exact(sock, 2)
+                if reply != b"\x05\x00":
+                    raise RuntimeError(f"unexpected SOCKS5 reply on port {port}: {reply!r}")
+                if proc.poll() is not None:
+                    raise RuntimeError(f"naive exited with code {proc.returncode} during handshake")
+                return
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f"cannot verify socket ownership: {exc}") from exc
+        except OSError as exc:
+            # /proc/<pid>/fd can briefly disappear during exec or child exit.
+            # Retry until the deadline, never accepting an unverified reply.
+            last_err = str(exc)
+        time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
+    raise RuntimeError(f"timed out waiting for SOCKS5 handshake on port {port} ({last_err})")
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--qemu", default="", help="Optional QEMU user emulator binary")
     parser.add_argument("--timeout", type=float, default=15.0, help="Handshake timeout in seconds")
-    parser.add_argument("--port", type=int, default=0, help="Local TCP port (0 = pick free port)")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--bridge-config", type=Path, help="Test a generated bridge JSON on free ports")
+    source.add_argument("--port", type=int, default=0, help="Local TCP port (0 = pick free port)")
     parser.add_argument("--proxy", default="https://127.0.0.1:443", help="Dummy upstream proxy URL")
     parser.add_argument("binary", help="Path to naive binary")
-    return parser.parse_args()
+    args = parser.parse_args()
+    if not 0 <= args.port <= 65535:
+        parser.error("--port must be between 0 and 65535")
+    return args
 
 
 def main() -> int:
     args = parse_args()
-    port = args.port if args.port > 0 else alloc_free_port()
+    try:
+        cfg, ports = prepare_config(args)
+    except (OSError, ValueError) as exc:
+        print(f"ERROR: cannot prepare smoke test: {exc}", file=sys.stderr)
+        return 1
     cmd = ([args.qemu] if args.qemu else []) + [args.binary]
     proc: subprocess.Popen[bytes] | None = None
 
@@ -80,84 +189,21 @@ def main() -> int:
         td_path = Path(td)
         cfg_path = td_path / "naive.json"
         log_path = td_path / "naive.log"
-        cfg_path.write_text(
-            json.dumps(
-                {
-                    "listen": f"socks://127.0.0.1:{port}",
-                    "proxy": args.proxy,
-                    "log": "",
-                }
-            )
-            + "\n",
-            encoding="utf-8",
-        )
+        cfg_path.write_text(json.dumps(cfg) + "\n", encoding="utf-8")
         cmd.append(str(cfg_path))
         start = time.monotonic()
         deadline = start + args.timeout
-        last_err = "no attempt completed"
 
         with log_path.open("wb") as log_fh:
             try:
                 proc = subprocess.Popen(cmd, stdout=log_fh, stderr=subprocess.STDOUT)
-                while True:
-                    rc = proc.poll()
-                    if rc is not None:
-                        log_fh.flush()
-                        print(
-                            f"ERROR: naive exited prematurely with code {rc} before SOCKS5 handshake",
-                            file=sys.stderr,
-                        )
-                        dump_log(log_path)
-                        return 1
-
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        break
-
-                    try:
-                        with socket.create_connection(
-                            ("127.0.0.1", port), timeout=min(0.5, remaining)
-                        ) as sock:
-                            sock.settimeout(min(0.5, max(0.1, deadline - time.monotonic())))
-                            sock.sendall(b"\x05\x01\x00")
-                            reply = recv_exact(sock, 2)
-                            if reply == b"\x05\x00":
-                                rc = proc.poll()
-                                if rc is not None:
-                                    log_fh.flush()
-                                    print(
-                                        f"ERROR: naive exited with code {rc} during SOCKS5 handshake",
-                                        file=sys.stderr,
-                                    )
-                                    dump_log(log_path)
-                                    return 1
-                                elapsed = time.monotonic() - start
-                                print(
-                                    f"PASS: naive SOCKS5 handshake (05 00) on 127.0.0.1:{port} "
-                                    f"in {elapsed:.2f}s"
-                                )
-                                return 0
-                            last_err = f"unexpected SOCKS5 reply: {reply!r}"
-                    except OSError as exc:
-                        last_err = str(exc)
-
-                    pause = min(0.1, max(0.0, deadline - time.monotonic()))
-                    if pause > 0:
-                        time.sleep(pause)
-
-                log_fh.flush()
-                rc = proc.poll()
-                if rc is not None:
-                    print(
-                        f"ERROR: naive exited with code {rc} before SOCKS5 handshake",
-                        file=sys.stderr,
-                    )
-                else:
-                    print(
-                        f"ERROR: timed out after {args.timeout:.1f}s waiting for SOCKS5 handshake "
-                        f"on 127.0.0.1:{port} ({last_err})",
-                        file=sys.stderr,
-                    )
+                for port in ports:
+                    check_listener(proc, port, deadline)
+                elapsed = time.monotonic() - start
+                print(f"PASS: naive SOCKS5 handshake (05 00) on ports {ports} in {elapsed:.2f}s")
+                return 0
+            except (RuntimeError, OSError) as exc:
+                print(f"ERROR: {exc}", file=sys.stderr)
                 dump_log(log_path)
                 return 1
             finally:

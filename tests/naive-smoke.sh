@@ -6,13 +6,15 @@ repo_root=$(pwd)
 SMOKE="$repo_root/scripts/smoke-test-naive.py"
 
 PYTHONDONTWRITEBYTECODE=1 python3 - "$SMOKE" <<'PY'
-import errno
+import json
 import os
 import socket
+import socketserver
 import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import time
 from pathlib import Path
 
@@ -48,27 +50,26 @@ with tempfile.TemporaryDirectory(prefix="naive-smoke-test-") as raw_td:
     ok_mock = make_mock(
         td / "mock_ok.py",
         f"""
-        import json, os, signal, socket, sys, time
+        import json, os, selectors, socket, sys, time
         from pathlib import Path
         Path({str(ok_pid_file)!r}).write_text(str(os.getpid()))
         cfg = json.loads(Path(sys.argv[1]).read_text())
-        addr = cfg["listen"].removeprefix("socks://")
-        host, port_s = addr.rsplit(":", 1)
+        listeners = cfg["listen"]
+        if isinstance(listeners, str):
+            listeners = [listeners]
         time.sleep(0.3)
-        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        srv.bind((host, int(port_s)))
-        srv.listen(4)
-        def bye(*_):
-            srv.close()
-            sys.exit(0)
-        signal.signal(signal.SIGTERM, bye)
+        sel = selectors.DefaultSelector()
+        for i, addr in enumerate(listeners):
+            host, port_s = addr.removeprefix("socks://").rsplit(":", 1)
+            srv = socket.create_server((host, int(port_s)))
+            sel.register(srv, selectors.EVENT_READ, i)
         while True:
-            conn, _ = srv.accept()
-            data = conn.recv(3)
-            if data == b"\\x05\\x01\\x00":
-                conn.sendall(b"\\x05\\x00")
-            conn.close()
+            for key, _ in sel.select():
+                conn, _ = key.fileobj.accept()
+                with conn:
+                    if conn.recv(3, socket.MSG_WAITALL) == b"\\x05\\x01\\x00":
+                        bad = key.data == 1 and cfg.get("extra-headers") == "X-Test: reject"
+                        conn.sendall(b"\\x05\\xff" if bad else b"\\x05\\x00")
         """,
     )
     res = subprocess.run(
@@ -105,6 +106,49 @@ with tempfile.TemporaryDirectory(prefix="naive-smoke-test-") as raw_td:
         assert "Address in use (98)" in res.stderr, res.stderr
     finally:
         holder.close()
+
+    # An unrelated SOCKS5 responder can answer before the child fails to bind.
+    class OtherProxy(socketserver.BaseRequestHandler):
+        def handle(self):
+            if self.request.recv(3, socket.MSG_WAITALL) == b"\x05\x01\x00":
+                self.request.sendall(b"\x05\x00")
+
+    with socketserver.TCPServer(("127.0.0.1", 0), OtherProxy) as other:
+        worker = threading.Thread(target=other.serve_forever, daemon=True)
+        worker.start()
+        try:
+            with socket.create_connection(other.server_address, timeout=2) as client:
+                client.sendall(b"\x05\x01\x00")
+                assert client.recv(2) == b"\x05\x00"
+            res = subprocess.run(
+                [sys.executable, str(smoke), "--port", str(other.server_address[1]),
+                 "--timeout", "5", str(busy_mock)],
+                text=True, capture_output=True, timeout=10,
+            )
+            assert res.returncode == 1 and "Address in use" in res.stderr, res
+        finally:
+            other.shutdown()
+            worker.join()
+
+    # Check every listener and leave the original bridge configuration untouched.
+    bridge = td / "bridge.json"
+    for reject in (False, True):
+        cfg = {
+            "listen": ["socks://127.0.0.1:10810", "socks://127.0.0.1:10811"],
+            "proxy": ["https://a.example.invalid", "https://b.example.invalid"],
+            "extra-headers": "X-Test: reject" if reject else "X-Test: ok",
+        }
+        bridge.write_text(json.dumps(cfg))
+        res = subprocess.run(
+            [sys.executable, str(smoke), "--bridge-config", str(bridge),
+             "--timeout", "3", str(ok_mock)],
+            text=True, capture_output=True, timeout=10,
+        )
+        assert res.returncode == int(reject), res
+        if reject:
+            assert "unexpected SOCKS5 reply" in res.stderr, res
+        assert bridge.read_text() == json.dumps(cfg)
+        assert not is_pid_alive(int(ok_pid_file.read_text()))
 
     # 3. Early-exit negative case: exits immediately with code 132.
     early_mock = make_mock(

@@ -37,7 +37,7 @@
 │   ├── bundle-prism.sh              # 下载并校验核心、面板、规则和备用客户端
 │   ├── check-naive-isa.py           # 校验 NaiveProxy 无无条件 AES/CRC32 指令（防 SIGILL）
 │   ├── patch-prism-naive-bridge.py  # 为上游 Prism 注入原生 naive 出站自动桥接
-│   └── smoke-test-naive.py          # 轮询本地 SOCKS5 握手验证 NaiveProxy 启动
+│   └── smoke-test-naive.py          # 核对连接归属并逐端口验证 SOCKS5 握手（Linux 使用 /proc，其他系统需 lsof）
 ├── examples/anytls-naive.json       # 主备出站与手动选择器示例
 ├── tests/
 │   ├── naive-backup.sh              # 校验 naive-backup 服务头与重载清理
