@@ -122,14 +122,14 @@
 3. **首次登录必做**：
    - 浏览器打开 **`http://192.168.10.1`**（用户名 `root`，初始无密码，默认 Argon 主题，主机名 `Trouvai11e`）。
    - **第一时间设置后台登录密码**（`系统 → 管理权`），并**修改默认 Wi-Fi 密码**（`网络 → 无线`）。
-4. **导入你的 Clash 订阅并开启科学上网**：
-   - 进入 **`服务 → Prism → 配置文件`**，粘贴你的 Clash 订阅链接（与 FlClash / Clash Verge 通用），点击更新订阅。
+4. **导入你的 sing-box JSON 配置并开启科学上网**：
+   - 进入 **`服务 → Prism → 配置文件`**，上传或粘贴你的 sing-box v1.14 JSON 配置（或填写 JSON 订阅链接并更新）。
    - 回到 **`服务 → Prism → 基本设置`**，勾选 **启用** 并保存应用。
    - 此时插在 `LAN2~LAN4` 的 PC 和连上 Wi-Fi 的手机都无需任何额外配置，自动走中兴 NPU + BTTL SEC 硬件加速分流。
 
 > [!TIP]
-> - **不要在 MetaCubeXD 面板左下角点击「更新内核」**：固件预置的 `mihomo-zte` 是专为中兴 ZX279133 BTTL SEC 硬件加解密优化的定制版，点面板覆盖更新会替换成无硬件加速的普通版或导致失败。
-> - **若订阅包含新版 Xray Reality 节点且握手超时**：检查节点配置 `reality-opts:` 下是否需要补充 `support-x25519mlkem768: true`。
+> - 在 MetaCubeXD 的「代理」页切换节点。请从 **服务 → Prism → 运行诊断** 更新 `trouvai11e/sing-box-zte`。NaiveProxy 备用服务默认启用，需先在路由器配置 HTTPS 上游。详见[主备配置说明](https://github.com/trouvai11e/zwrt-g7615av5-build#anytls-主用naiveproxy-手动备用)。
+> - **若需使用机场 Clash YAML 订阅**：可在 `服务 → Prism → 基本设置` 中将转发引擎切换回 `mihomo`，按需下载对应核心。
 
 ---
 

@@ -1,0 +1,38 @@
+{
+  "outbounds": [
+    {
+      "type": "selector",
+      "tag": "PROXY",
+      "outbounds": ["AnyTLS", "NaiveProxy"],
+      "default": "AnyTLS",
+      "interrupt_exist_connections": false
+    },
+    {
+      "type": "anytls",
+      "tag": "AnyTLS",
+      "server": "anytls.example.invalid",
+      "server_port": 443,
+      "password": "REPLACE_ME",
+      "tls": { "enabled": true, "server_name": "anytls.example.invalid" }
+    },
+    {
+      "type": "socks",
+      "tag": "NaiveProxy",
+      "server": "127.0.0.1",
+      "server_port": 10808,
+      "version": "5",
+      "network": "tcp"
+    },
+    {
+      "type": "direct",
+      "tag": "direct"
+    }
+  ],
+  "route": {
+    "rules": [
+      { "domain_suffix": ["cn", "china"], "action": "route", "outbound": "direct" },
+      { "network": "udp", "action": "route", "outbound": "AnyTLS" }
+    ],
+    "final": "PROXY"
+  }
+}

@@ -1,0 +1,29 @@
+#!/bin/sh
+# A saved /etc/prism/core/sing-box can shadow the new squashfs copy.
+grep -qs ' / overlay ' /proc/mounts || exit 0
+
+core=/etc/prism/core/sing-box
+rom=/rom$core
+[ -f /etc/config/prism ] && [ -x "$rom" ] || exit 0
+[ "$(uci -q get prism.config.core_mode)" != custom ] || exit 0
+path="$(uci -q get prism.config.singbox_core_path)"
+[ -z "$path" ] || [ "$path" = "$core" ] || exit 0
+[ ! -e "$core" ] || [ -f "$core" ] || exit 0
+[ ! -L "$core" ] || [ "$(readlink "$core")" = "$rom" ] || exit 0
+
+# Skip a repeat of this bundle after a manual Prism update.
+digest="$(sha256sum "$rom")" || exit 1
+digest="${digest%% *}"
+[ "$(uci -q get 'system.@system[0].prism_bundle_sha256')" != "$digest" ] || exit 0
+
+# Link to the verified, read-only ELF instead of duplicating it on NAND.
+# Prism's online updater replaces the link by renaming its staged binary.
+if ! cmp -s "$rom" "$core" || [ ! -x "$core" ]; then
+	stage="${core}.tmp.$$"
+	if ! ln -s "$rom" "$stage" || ! mv -f "$stage" "$core"; then
+		rm -f "$stage"
+		logger -t prism 'Could not activate bundled sing-box, keeping previous core'
+		exit 1
+	fi
+fi
+uci set "system.@system[0].prism_bundle_sha256=$digest" && uci commit system

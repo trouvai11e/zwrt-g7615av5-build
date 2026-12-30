@@ -1,0 +1,4 @@
+config naive 'main'
+	option enabled '1'
+	# Set only on the router. Use an HTTPS proxy URL with percent-encoded credentials.
+	option proxy ''

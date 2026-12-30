@@ -12,7 +12,7 @@
   - `lan1`（2.5G）作 DHCP WAN 接上级网络；
   - `LAN2~LAN4` 供 PC 有线直连；
   - 机身 MT7916 Wi-Fi 6 供手机无线连接；
-  - 通过 **Prism + 离线预置 `mihomo-zte`（BTTL SEC 硬件加解密）** 导入用户已有的 Clash（FlClash / Clash Verge 通用）订阅，实现局域网设备零配置科学上网。
+  - 通过 **Prism + 离线预置 `trouvai11e/sing-box-zte`（BTTL SEC 硬件加解密，无 UPX 精简版）** 导入用户自建的 sing-box v1.14 JSON 配置，配合 `MetaCubeXD` 面板与 `.srs` 规则集，实现局域网设备零配置科学上网。
 - **目标仓库与可见性**：`trouvai11e/zwrt-g7615av5-build`，按 **Public 公开仓库** 标准设计和脱敏（无限免费 GitHub Actions + 支持 `fwupdate` 匿名在线更新）。
 
 ---
@@ -21,11 +21,11 @@
 
 | 路径 | 职责 |
 | :--- | :--- |
-| `.github/workflows/build-zwrt.yml` | 手动触发（`workflow_dispatch`）的云编译流水线：清理磁盘 → 安装依赖 → 无 blob 克隆（`--filter=blob:none`，确保 `getver.sh` 产出真实单调 `r<count>-<hash>` 修订号）`fxfall/ZWRT` → 恢复 `ccache`/`dl` → 安装 feeds → 合入 `.config` 与 `files/` → 离线拉取并 SHA-256 校验 Prism 核心/UI/地库 → 下载源码并编译 → 生成标准与 `fwupdate` 修订号后缀双镜像并发布 GitHub Release |
-| `configs/g7615av5.config` | OpenWrt/ZWRT 最小化配置片段（含 `zte_g7615av5`、`INITRAMFS`、`CCACHE`、`luci-app-prism`、`luci-app-zte-sqm`、`luci-app-zte-ops`、`luci-app-fwupdate`、`luci-app-ttyd`、`luci-app-wol`、`luci-app-filemanager`、`htop`、`iperf3`、`luci-theme-argon` 及对应中文语言包） |
+| `.github/workflows/build-zwrt.yml` | 手动触发（`workflow_dispatch`）的云编译流水线：清理磁盘 → 安装依赖 → 无 blob 克隆（`--filter=blob:none`，确保 `getver.sh` 产出真实单调 `r<count>-<hash>` 修订号）`fxfall/ZWRT` → 恢复 `ccache`/`dl` → 安装 feeds → 合入 `.config` 与 `files/` → 离线拉取并校验 `trouvai11e/sing-box-zte` 核心、`MetaCubeXD` 面板与 `.srs` 规则集 → 下载源码并编译 → 生成标准与 `fwupdate` 修订号后缀双镜像并发布 GitHub Release |
+| `configs/g7615av5.config` | OpenWrt/ZWRT 最小化配置片段（含 `zte_g7615av5`、`INITRAMFS`、`CCACHE`、`luci-app-prism`、`kmod-npu-tun`、`zx-sec-ctl`、`luci-app-zte-sqm`、`luci-app-zte-ops`、`luci-app-fwupdate`、`luci-app-ttyd`、`luci-app-wol`、`luci-app-filemanager`、`htop`、`iperf3`、`luci-theme-argon` 及对应中文语言包） |
 | `files/etc/modules.d/mt7915e` | `kmodloader` 模块加载参数，固化 `mt7915e zte_woe_en=0` |
 | `files/etc/modprobe.d/99-zwrt-mt7915e.conf` | `modprobe` 侧同步固化 `options mt7915e zte_woe_en=0` |
-| `files/etc/uci-defaults/99z-trouvai11e-defaults` | 首次持久化开机初始化脚本（在 `30_luci-theme-argon`、`99-zx279133-theme` 等内置脚本之后执行，通过 `system.@system[0].trouvai11e_defaults=1` 保证保留配置升级时不覆盖用户自定义配置）：主机名 `Trouvai11e`、时区 `Asia/Shanghai`、LAN `192.168.10.1/24`、`lan1` DHCP WAN、关闭假 IPv6/ULA、默认 `Argon` 主题、`fwupdate` 指向本仓库、Prism 默认参数、`mt7915e` 模块参数持续兜底 |
+| `files/etc/uci-defaults/99z-trouvai11e-defaults` | 首次持久化开机初始化脚本（在 `30_luci-theme-argon`、`99-zx279133-theme` 等内置脚本之后执行，通过 `system.@system[0].trouvai11e_defaults=1` 保证保留配置升级时不覆盖用户自定义配置）：主机名 `Trouvai11e`、时区 `Asia/Shanghai`、LAN `192.168.10.1/24`、`lan1` DHCP WAN、关闭假 IPv6/ULA、默认 `Argon` 主题、`fwupdate` 指向本仓库、Prism 默认 `singbox` + `metacubexd` + `trouvai11e/sing-box-zte`、`mt7915e` 模块参数持续兜底 |
 | `files/etc/hotplug.d/ieee80211/95-trouvai11e-wifi-init` | 无线硬件探测后执行的**一次性**初始化脚本（在 `09-zte-mt76-mac` 和 `10-wifi-detect` 之后运行）：配置 `CN`、`WPA2-PSK`、5G `HE80`/ch36、2.4G `HE20`/ch6、`he_bss_color_enabled=0`、`ZWRT-2.4G`/`ZWRT-5G` + `12345678`（保留配置升级时仅在 `he_bss_color_enabled` 未设置时补写一次，不覆盖用户显式配置） |
 | `flash-kit/flash_g7615av5.bat` | Windows（CRLF）一键备份原厂 `mtd0~mtd5` + 防误刷校验 + `sysupgrade -n` + 复制 `bootcmd` 脚本 |
 | `flash-kit/flash_g7615av5.sh` | macOS / Linux（LF）同等功能一键脚本 |
@@ -66,8 +66,10 @@
    - 不要在 `uci-defaults` 中开启 `firewall.@defaults[0].flow_offloading_hw=1`（与 ZTE ZFP v4 冲突）。
 
 6. **Prism 离线核心来源与架构校验**
-   - 工作流预打包的 Mihomo 核心**必须**来自 `v62p7w24s9-pixel/mihomo-zte`（支持中兴 BTTL SEC 硬件加解密），且必须通过 `file ... | grep -q 'ARM aarch64'` 验证架构正确。
-   - 不要替换为上游普通 `MetaCubeX/mihomo`，否则会丧失硬件加解密加速。
+   - 工作流预打包的 `sing-box` 核心**必须**来自自维护仓库 `trouvai11e/sing-box-zte`（支持中兴 BTTL SEC 硬件加解密与 NPU TUN v2，无 UPX 精简版），且必须通过 SHA-256 校验与 `file ... | grep -q 'ARM aarch64'` 验证架构正确。
+   - 不要替换为上游普通 `SagerNet/sing-box`，否则会丧失 BTTL SEC 硬件加解密与 NPU TUN v2 加速。
+   - `scripts/bundle-prism.sh` 校验 MetaCubeXD 和 `klzgrad/naiveproxy` 官方 OpenWrt A53 静态包。备用服务默认启用，仅在配置 HTTPS 上游后监听 `127.0.0.1:10808`。仓库内的 `naive_backup` 必须留空上游。
+   - 保留配置升级只替换默认托管的 sing-box。保留用户 JSON、订阅、启用状态和自定义路径。
 
 7. **CI 下载缓存防误删与行尾规范**
    - `build-zwrt.yml` 在 `make download` 前清理 `dl/go-mod-cache`，清理不完整下载文件时**必须带 `-maxdepth 1 -type f`**，严禁递归删除 `dl/` 内小于 1KB 的文件（否则开启 `tailscale` 等 Go 包时必炸）。
@@ -102,6 +104,15 @@ grep -q "grep -qs ' / overlay ' /proc/mounts || exit 0" files/etc/hotplug.d/ieee
 grep -q 'zte_woe_en=0' files/etc/modules.d/mt7915e
 grep -q 'zte_woe_en=0' files/etc/modprobe.d/99-zwrt-mt7915e.conf
 grep -q "repo='trouvai11e/zwrt-g7615av5-build'" files/etc/uci-defaults/99z-trouvai11e-defaults
+grep -q "singbox_github_repo='trouvai11e/sing-box-zte'" files/etc/uci-defaults/99z-trouvai11e-defaults
+grep -q "ui_type='metacubexd'" files/etc/uci-defaults/99z-trouvai11e-defaults
+grep -qx "[[:space:]]*option proxy ''" files/etc/config/naive_backup
+sh -n files/etc/uci-defaults/99z-prism-core
+sh -n files/etc/init.d/naive-backup
+bash -n scripts/bundle-prism.sh
+python3 -m py_compile scripts/patch-prism-naive-bridge.py
+bash tests/upgrade.sh
+bash tests/naive-backup.sh
 ```
 
 ### 上游一致性核对（修改软件包或 CI 失败时使用）
